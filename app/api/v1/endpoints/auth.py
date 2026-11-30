@@ -117,7 +117,11 @@ async def check_google_connection_status(db: AsyncSession = Depends(get_db)):
         )
 
     now = datetime.datetime.now(datetime.timezone.utc)
-    is_expired = token_record.expires_at is not None and token_record.expires_at <= now
+    expires_at = token_record.expires_at
+    if expires_at is not None and expires_at.tzinfo is None:
+        # SQLite drops tzinfo; stored values are UTC.
+        expires_at = expires_at.replace(tzinfo=datetime.timezone.utc)
+    is_expired = expires_at is not None and expires_at <= now
     scopes_list = token_record.scopes.split(" ") if token_record.scopes else []
 
     gmail_ok = any("gmail" in s for s in scopes_list)

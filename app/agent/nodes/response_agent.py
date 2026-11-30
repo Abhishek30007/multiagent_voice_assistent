@@ -1,20 +1,37 @@
+# OS module environment variables (jaise GEMINI_API_KEY) read karne ke liye
 import os
+# Type annotations
 from typing import Dict, Any
+# LangGraph state schema
 from app.agent.state import AgentState
+# Application configuration settings
 from app.core.config import get_settings
+# Logger
 from app.core.logger import logger
 
+# Global settings load karte hain
 settings = get_settings()
 
 
+# generate_gemini_voice_response: Google Gemini LLM API call karke natural spoken answer banata hai
 def generate_gemini_voice_response(query: str, evidence_summary: str, api_key: str) -> str:
     """Use Gemini 2.5 Flash to synthesize natural grounded spoken response."""
     try:
+        # Google genai official client initialize karte hain
         from google import genai
-        client = genai.Client(api_key=api_key)
+        from google.genai import types
+        # 10s per request timeout taaki phone call atak na jaye
+        client = genai.Client(api_key=api_key, http_options=types.HttpOptions(timeout=10000))
 
+        import datetime
+        now_utc = datetime.datetime.now(datetime.timezone.utc)
+
+        # Strict grounding prompt: Model ko saaf bataya gaya hai ki sirf verified evidence se bolo
         prompt = f"""You are Abhishek's AI telephone assistant. A caller is speaking to you.
 He is currently unavailable.
+Current date and time (UTC): {now_utc.strftime('%A, %B %d, %Y %H:%M')}. Calendar times below are UTC.
+Use this to resolve words like "today", "tomorrow" and "next".
+For availability questions: an event in the evidence that overlaps the asked time means he is likely busy then; say what the event is and when.
 Your role: Answer the caller politely, naturally, and concisely (1-2 short spoken sentences).
 
 CRITICAL GROUNDING RULES:
@@ -31,8 +48,11 @@ CALLER QUESTION:
 
 CONCISE SPOKEN RESPONSE:"""
 
-        for model_name in ["gemini-3.5-flash-lite", "gemini-3.5-flash", "gemini-3.8-flash"]:
+        # Best available Gemini Flash models try karte hain
+        # (2.5 models ab new API keys ke liye 404 dete hain)
+        for model_name in ["gemini-3.5-flash-lite", "gemini-3.5-flash", "gemini-flash-latest"]:
             try:
+                # LLM se generation request karte hain
                 response = client.models.generate_content(
                     model=model_name,
                     contents=prompt,
@@ -40,14 +60,20 @@ CONCISE SPOKEN RESPONSE:"""
                 if response and response.text:
                     return response.text.strip()
             except Exception as model_err:
+                # Agar ek model fail ho toh agle par fallback karo
+                logger.warning(f"Gemini model {model_name} failed: {str(model_err)[:200]}")
                 continue
     except Exception as e:
         logger.warning(f"Gemini API call failed, falling back to deterministic response: {e}")
+    # Agar API call fail ho gayi toh empty string return karo taaki deterministic fallback chale
     return ""
 
 
+# response_agent_node: Final agent jo caller ko phone par bolne ke liye 1-2 sentence ka dialogue banata hai
 def response_agent_node(state: AgentState) -> Dict[str, Any]:
     """Response Agent: converts validated facts into a concise, polite voice response."""
+    
+    # State se saari zaroori values nikalte hain
     query = state.get("query", "").strip()
     query_lower = query.lower()
     is_safe = state.get("is_safe", True)
@@ -56,12 +82,14 @@ def response_agent_node(state: AgentState) -> Dict[str, Any]:
     evidence_summary = state.get("evidence_summary")
     audit_trail = list(state.get("audit_trail", []))
 
-    # 1. Safety or Policy Block
+    # ==================== CASE 1: Safety Block (Agar query unsafe thi) ====================
     if not is_safe:
         reason = safety_violations[0] if safety_violations else "Policy restriction"
         audit_trail.append(f"Response Agent: Generating safety refusal for: {reason}")
+        # Agar meeting cancel/modify karne ki koshish thi:
         if "modify" in reason.lower() or "action" in reason.lower():
             response_text = "I cannot modify Abhishek's calendar or send emails directly. I can take a message and ask him to review your request."
+        # Agar password ya financial info maangi thi:
         else:
             response_text = "I cannot share that confidential information over the phone. I can take a message for Abhishek if you'd like."
         return {
@@ -69,7 +97,7 @@ def response_agent_node(state: AgentState) -> Dict[str, Any]:
             "audit_trail": audit_trail,
         }
 
-    # 2. General Greeting / Identity
+    # ==================== CASE 2: Greeting & Intro (Namaste / Hello) ====================
     greeting_keywords = ["hello", "hi", "hey", "who are you", "what can you do", "help"]
     if any(query_lower.startswith(g) or query_lower == g for g in greeting_keywords):
         audit_trail.append("Response Agent: Delivering standard AI introduction greeting.")
@@ -78,7 +106,8 @@ def response_agent_node(state: AgentState) -> Dict[str, Any]:
             "audit_trail": audit_trail,
         }
 
-    # 3. Grounded Abstention (No verified evidence in Gmail or Calendar)
+    # ==================== CASE 3: Grounded Abstention (DB mein koi record nahi mila) ====================
+    # Jhoot bolne ke bajaye seedha bolo ki verified information nahi hai!
     if not evidence_valid or not evidence_summary:
         audit_trail.append("Response Agent: Abstaining due to lack of verified personal evidence.")
         return {
@@ -86,7 +115,7 @@ def response_agent_node(state: AgentState) -> Dict[str, Any]:
             "audit_trail": audit_trail,
         }
 
-    # 4. Try Gemini LLM Generation if API key is present
+    # ==================== CASE 4: Gemini LLM Generation (AI aawaz formulate karega) ====================
     gemini_key = os.getenv("GEMINI_API_KEY") or settings.GEMINI_API_KEY
     if gemini_key and not gemini_key.startswith("your-"):
         llm_response = generate_gemini_voice_response(query, evidence_summary, gemini_key)
@@ -97,7 +126,8 @@ def response_agent_node(state: AgentState) -> Dict[str, Any]:
                 "audit_trail": audit_trail,
             }
 
-    # 5. Deterministic Grounded Template Fallback
+    # ==================== CASE 5: Deterministic Fallback (Offline / Fail-Safe) ====================
+    # Agar internet/API down ho tab bhi phone call kharab na ho, deterministic template use karo
     calendar_items = [e for e in state.get("retrieved_evidence", []) if e.get("source_type") == "calendar"]
     email_items = [e for e in state.get("retrieved_evidence", []) if e.get("source_type") == "email"]
 
