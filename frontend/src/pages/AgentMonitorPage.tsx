@@ -1,73 +1,141 @@
 import React, { useEffect, useState } from 'react';
+import { RefreshCw } from 'lucide-react';
 import { api } from '../services/api';
-import { MetricsSummary } from '../types';
+import { AgentTopology, HealthStatus, MetricsSummary } from '../types';
 
-export const AgentMonitorPage: React.FC = () => {
+interface AgentMonitorPageProps {
+  health: HealthStatus | null;
+}
+
+export const AgentMonitorPage: React.FC<AgentMonitorPageProps> = ({ health }) => {
   const [metrics, setMetrics] = useState<MetricsSummary | null>(null);
+  const [topology, setTopology] = useState<AgentTopology | null>(null);
+  const [loading, setLoading] = useState(true);
+
+  const loadMonitor = async () => {
+    setLoading(true);
+    try {
+      const [m, t] = await Promise.all([api.getMetrics(), api.getTopology()]);
+      setMetrics(m);
+      setTopology(t);
+    } catch (err) {
+      console.error(err);
+    } finally {
+      setLoading(false);
+    }
+  };
 
   useEffect(() => {
-    api.getMetrics().then(setMetrics).catch(console.error);
+    void loadMonitor();
   }, []);
 
-  const agents = [
-    { name: 'Supervisor Agent', desc: 'Intent classification & prompt injection filter', status: 'Healthy', latency: '35ms' },
-    { name: 'Gmail Retrieval Agent', desc: 'Keyword & semantic search over personal email store', status: 'Healthy', latency: '48ms' },
-    { name: 'Calendar Agent', desc: 'Schedule conflict & free/busy interval resolver', status: 'Healthy', latency: '22ms' },
-    { name: 'Evidence Validation Agent', desc: 'Anti-hallucination factual cross-verification', status: 'Healthy', latency: '18ms' },
-    { name: 'Safety & Policy Agent', desc: 'Privacy disclosure rules & write-action blocker', status: 'Healthy', latency: '12ms' },
-    { name: 'Response Generation Agent', desc: 'Spoken-friendly persona response formulator', status: 'Healthy', latency: '85ms' },
-  ];
+  const latencyEntries = Object.entries(metrics?.latencies || {});
 
   return (
     <div>
-      <div style={{ marginBottom: '24px' }}>
-        <h2 style={{ fontSize: '1.5rem', fontWeight: 700 }}>Agent Execution Monitor</h2>
-        <p style={{ color: 'var(--text-muted)' }}>Real-time OpenTelemetry tracking and multi-agent pipeline performance</p>
-      </div>
-
-      <div className="grid-3">
-        <div className="card">
-          <div className="card-title">Token Consumption</div>
-          <div className="card-value">{metrics?.tokens_consumed || 0}</div>
-          <p style={{ marginTop: '8px', fontSize: '0.85rem', color: 'var(--text-muted)' }}>
-            Est. Cost: ${metrics?.estimated_cost_usd?.toFixed(4) || '0.0000'}
+      <div className="page-header">
+        <div>
+          <h1 className="page-title">Agent &amp; Runtime</h1>
+          <p className="page-subtitle">
+            Live OpenTelemetry counters and LangGraph pipeline topology for this server process
           </p>
         </div>
 
-        <div className="card">
-          <div className="card-title">Failed Call Rate</div>
-          <div className="card-value" style={{ color: (metrics?.failed_call_rate_pct || 0) > 0 ? '#ef4444' : '#10b981' }}>
-            {metrics?.failed_call_rate_pct || 0}%
+        <button className="btn btn-secondary" onClick={() => void loadMonitor()} disabled={loading}>
+          <RefreshCw size={14} />
+          <span>{loading ? 'Loading…' : 'Refresh'}</span>
+        </button>
+      </div>
+
+      <div className="overview-grid">
+        <section className="panel">
+          <div className="panel-header">
+            <div className="panel-title">Pipeline execution stages</div>
+            <span className="panel-kicker">LangGraph StateGraph</span>
           </div>
-          <p style={{ marginTop: '8px', fontSize: '0.85rem', color: 'var(--text-muted)' }}>
-            Target &lt; 1.0%
-          </p>
-        </div>
 
-        <div className="card">
-          <div className="card-title">Unsupported Query Rate</div>
-          <div className="card-value">{metrics?.unsupported_response_rate_pct || 0}%</div>
-          <p style={{ marginTop: '8px', fontSize: '0.85rem', color: 'var(--text-muted)' }}>
-            Grounded abstention rate
-          </p>
-        </div>
-      </div>
+          {topology?.nodes?.length ? (
+            <div>
+              {topology.nodes.map((node, idx) => (
+                <div key={node.id} className="kv-row" style={{ alignItems: 'flex-start' }}>
+                  <div style={{ display: 'flex', gap: 12, alignItems: 'baseline' }}>
+                    <span className="mono" style={{ fontSize: 11.5, color: 'var(--ink-muted)' }}>
+                      0{idx + 1}
+                    </span>
+                    <div>
+                      <div style={{ fontWeight: 600 }}>{node.name}</div>
+                      <div style={{ fontSize: 12.5, color: 'var(--ink-secondary)' }}>{node.role}</div>
+                    </div>
+                  </div>
+                  <span className="mono" style={{ fontSize: 11, color: 'var(--ink-muted)' }}>
+                    {node.id}
+                  </span>
+                </div>
+              ))}
+            </div>
+          ) : (
+            <div style={{ color: 'var(--ink-muted)', fontSize: 13 }}>
+              {loading ? 'Loading topology…' : 'Topology unavailable.'}
+            </div>
+          )}
+        </section>
 
-      <div className="card" style={{ marginBottom: '24px' }}>
-        <h3 style={{ fontSize: '1.1rem', fontWeight: 600, marginBottom: '16px' }}>LangGraph Agents Status</h3>
-        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(320px, 1fr))', gap: '16px' }}>
-          {agents.map((ag) => (
-            <div key={ag.name} style={{ padding: '16px', background: '#f8fafc', borderRadius: '8px', border: '1px solid var(--border)' }}>
-              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '6px' }}>
-                <span style={{ fontWeight: 600 }}>{ag.name}</span>
-                <span className="status-badge online">Active</span>
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 20 }}>
+          <section className="panel">
+            <div className="panel-header">
+              <div className="panel-title">Session counters</div>
+              <span className="panel-kicker">In-process telemetry</span>
+            </div>
+
+            <div>
+              <div className="kv-row">
+                <span>Completed calls (since boot)</span>
+                <span className="mono" style={{ fontWeight: 600 }}>{metrics?.total_calls ?? 0}</span>
               </div>
-              <p style={{ fontSize: '0.8rem', color: 'var(--text-muted)', marginBottom: '8px' }}>{ag.desc}</p>
-              <div style={{ fontSize: '0.75rem', color: 'var(--primary)', fontWeight: 600 }}>
-                Avg Latency: {ag.latency}
+              <div className="kv-row">
+                <span>Failed call rate</span>
+                <span className="mono">{metrics?.failed_call_rate_pct ?? 0}%</span>
+              </div>
+              <div className="kv-row">
+                <span>Abstention rate (no evidence)</span>
+                <span className="mono">{metrics?.unsupported_response_rate_pct ?? 0}%</span>
+              </div>
+              <div className="kv-row">
+                <span>Database</span>
+                <span className={`tag ${health?.components.database === 'connected' ? 'ok' : 'err'}`}>
+                  {health?.components.database ?? 'unknown'}
+                </span>
+              </div>
+              <div className="kv-row">
+                <span>Redis / lock store</span>
+                <span className="tag">{health?.components.redis ?? 'unknown'}</span>
               </div>
             </div>
-          ))}
+          </section>
+
+          <section className="panel">
+            <div className="panel-header">
+              <div className="panel-title">Observed latencies</div>
+              <span className="panel-kicker">avg / p95</span>
+            </div>
+
+            {latencyEntries.length === 0 ? (
+              <div style={{ color: 'var(--ink-muted)', fontSize: 13 }}>No latency buckets recorded yet.</div>
+            ) : (
+              <div>
+                {latencyEntries.map(([name, stat]) => (
+                  <div key={name} className="kv-row">
+                    <span className="mono" style={{ fontSize: 12 }}>{name}</span>
+                    <span className="mono" style={{ fontSize: 12, color: stat.samples > 0 ? 'var(--ink-primary)' : 'var(--ink-muted)' }}>
+                      {stat.samples > 0
+                        ? `${stat.avg_ms}ms / ${stat.p95_ms}ms (n=${stat.samples})`
+                        : 'No samples yet'}
+                    </span>
+                  </div>
+                ))}
+              </div>
+            )}
+          </section>
         </div>
       </div>
     </div>

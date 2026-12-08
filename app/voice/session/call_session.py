@@ -10,6 +10,7 @@ from app.models.call_log import CallLog
 from app.voice.adapters.deepgram_stt import DeepgramSTTAdapter
 from app.voice.adapters.cartesia_tts import CartesiaTTSAdapter
 from app.core.logger import logger
+from app.core.telemetry import metrics_collector, trace_span
 
 
 class CallSession:
@@ -48,7 +49,8 @@ class CallSession:
         t0 = datetime.datetime.now()
 
         # 1. Speech-to-Text
-        transcript = await self.stt_adapter.transcribe(audio_bytes)
+        with trace_span("speech_to_text", {"call_id": self.call_id}):
+            transcript = await self.stt_adapter.transcribe(audio_bytes)
         logger.info(f"[{self.call_id}] Caller Turn {self.turn_count}: '{transcript}'")
         self.chat_history.append({"role": "user", "content": transcript})
 
@@ -78,7 +80,11 @@ class CallSession:
                 "user_id": self.user_id,
             }
         }
-        agent_result = await personal_ai_graph.ainvoke(agent_input, config=config)
+        with trace_span("agent_execution", {"call_id": self.call_id}):
+            agent_result = await personal_ai_graph.ainvoke(agent_input, config=config)
+
+        if not agent_result.get("evidence_valid", True):
+            metrics_collector.record_unsupported_query()
 
         response_text = agent_result.get("response_text", "I'm sorry, I encountered a brief issue. Could you repeat that?")
         self.chat_history.append({"role": "assistant", "content": response_text})
@@ -93,12 +99,14 @@ class CallSession:
 
         t1 = datetime.datetime.now()
         latency_ms = int((t1 - t0).total_seconds() * 1000)
+        metrics_collector.record_latency("time_to_first_spoken_response", float(latency_ms))
 
         return {
             "transcript": transcript,
             "response_text": response_text,
             "audio_bytes": audio_response,
             "evidence_used": agent_result.get("sources_used", []),
+            "audit_trail": agent_result.get("audit_trail", []),
             "latency_ms": latency_ms,
             "is_safe": agent_result.get("is_safe", True),
         }
@@ -126,4 +134,5 @@ class CallSession:
         )
         db_session.add(call_record)
         await db_session.commit()
+        metrics_collector.record_call(status=self.status)
         logger.info(f"[{self.call_id}] Call ended and logged in PostgreSQL: duration={duration}s, status={self.status}")

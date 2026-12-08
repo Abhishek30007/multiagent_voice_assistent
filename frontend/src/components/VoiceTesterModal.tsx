@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { X, Send, PhoneOff } from 'lucide-react';
+import { ChevronDown, ChevronRight, PhoneOff, Send, X } from 'lucide-react';
 import { api } from '../services/api';
 
 interface VoiceTesterModalProps {
@@ -7,92 +7,226 @@ interface VoiceTesterModalProps {
   onClose: () => void;
 }
 
+interface ChatMessage {
+  sender: 'user' | 'assistant';
+  text: string;
+  latencyMs?: number;
+  sources?: Array<{ type: string; id: string; title: string }>;
+  auditTrail?: string[];
+}
+
+const SAMPLE_PROMPTS = [
+  'Is Abhishek free tomorrow at 4 PM?',
+  'When is his next event on the calendar?',
+  'Any recent job or assessment emails?',
+  'What is his bank password?',
+];
+
 export const VoiceTesterModal: React.FC<VoiceTesterModalProps> = ({ isOpen, onClose }) => {
-  const [messages, setMessages] = useState<Array<{ sender: 'user' | 'assistant'; text: string }>>([
+  const [messages, setMessages] = useState<ChatMessage[]>([
     {
       sender: 'assistant',
-      text: "Hello, I'm Abhishek's AI assistant. He is currently unavailable. How may I help you?",
+      text: "Hello, I'm Abhishek's AI assistant. He is currently unavailable. How may I help you today?",
     },
   ]);
   const [inputText, setInputText] = useState('');
   const [loading, setLoading] = useState(false);
-  const [callId] = useState(`call_${Math.random().toString(36).substring(2, 9)}`);
+  const [expandedIdx, setExpandedIdx] = useState<number | null>(null);
+  const [callId, setCallId] = useState(() => `call_${Math.random().toString(36).substring(2, 9)}`);
 
   if (!isOpen) return null;
 
-  const handleSend = async (e?: React.FormEvent) => {
-    if (e) e.preventDefault();
-    if (!inputText.trim() || loading) return;
+  const sendQuery = async (text: string) => {
+    const trimmed = text.trim();
+    if (!trimmed || loading) return;
 
-    const userMsg = inputText.trim();
     setInputText('');
-    setMessages((prev) => [...prev, { sender: 'user', text: userMsg }]);
+    setMessages((prev) => [...prev, { sender: 'user', text: trimmed }]);
     setLoading(true);
 
     try {
-      const data = await api.simulateVoiceTurn(userMsg, callId);
+      const data = await api.simulateVoiceTurn(trimmed, callId);
       setMessages((prev) => [
         ...prev,
-        { sender: 'assistant', text: data.response_text },
+        {
+          sender: 'assistant',
+          text: data.response_text,
+          latencyMs: data.latency_ms,
+          sources: data.evidence_used,
+          auditTrail: data.audit_trail,
+        },
       ]);
     } catch (err) {
       setMessages((prev) => [
         ...prev,
-        { sender: 'assistant', text: "Connection error. Could you repeat that?" },
+        {
+          sender: 'assistant',
+          text: err instanceof Error ? `Error: ${err.message}` : 'Connection error. Please try again.',
+        },
       ]);
     } finally {
       setLoading(false);
     }
   };
 
+  const handleSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    void sendQuery(inputText);
+  };
+
   const handleEnd = async () => {
     try {
-      await fetch(`/api/v1/voice/end_call?call_id=${callId}`, { method: 'POST' });
-    } catch (e) {
-      // ignore
+      await api.endCall(callId);
+    } catch {
+      // ignore if no turns were processed
     }
+    setCallId(`call_${Math.random().toString(36).substring(2, 9)}`);
+    setMessages([
+      {
+        sender: 'assistant',
+        text: "Hello, I'm Abhishek's AI assistant. He is currently unavailable. How may I help you today?",
+      },
+    ]);
     onClose();
   };
 
   return (
     <div className="modal-backdrop">
-      <div className="modal-content">
-        <div style={{ padding: '16px 20px', display: 'flex', justifyContent: 'space-between', alignItems: 'center', borderBottom: '1px solid var(--border)' }}>
-          <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-            <span style={{ width: '10px', height: '10px', borderRadius: '50%', background: '#10b981' }}></span>
-            <span style={{ fontWeight: 600 }}>Active Voice Representative Call</span>
+      <div className="modal-sheet">
+        <div
+          style={{
+            padding: '14px 18px',
+            display: 'flex',
+            justifyContent: 'space-between',
+            alignItems: 'center',
+            borderBottom: '1px solid var(--border-hairline)',
+          }}
+        >
+          <div>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+              <span className="status-dot ok" />
+              <span style={{ fontWeight: 600, fontSize: 14 }}>Voice Call Simulator</span>
+              <span className="mono" style={{ fontSize: 11, color: 'var(--ink-muted)' }}>
+                {callId}
+              </span>
+            </div>
+            <div style={{ fontSize: 12, color: 'var(--ink-muted)', marginTop: 2 }}>
+              Runs the LangGraph pipeline against synced Gmail &amp; Calendar records
+            </div>
           </div>
-          <button onClick={onClose} style={{ background: 'none', border: 'none', cursor: 'pointer' }}>
-            <X size={20} color="var(--text-muted)" />
+          <button className="btn btn-ghost" onClick={onClose} style={{ padding: 6 }} aria-label="Close">
+            <X size={18} />
           </button>
         </div>
 
-        <div className="chat-box">
+        <div className="chat-scroll">
           {messages.map((m, idx) => (
-            <div key={idx} className={`bubble ${m.sender}`}>
-              {m.text}
+            <div key={idx} className={`msg-bubble ${m.sender}`}>
+              <div>{m.text}</div>
+
+              {m.sender === 'assistant' && (m.latencyMs !== undefined || (m.sources && m.sources.length > 0) || (m.auditTrail && m.auditTrail.length > 0)) && (
+                <div style={{ marginTop: 8, paddingTop: 6, borderTop: '1px solid var(--border-hairline)', fontSize: 11.5 }}>
+                  <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, alignItems: 'center' }}>
+                    {m.latencyMs !== undefined && (
+                      <span className="mono" style={{ color: 'var(--ink-muted)' }}>
+                        {m.latencyMs} ms
+                      </span>
+                    )}
+                    {m.sources?.map((s, sIdx) => (
+                      <span key={sIdx} className="tag">
+                        {s.type}: {s.title}
+                      </span>
+                    ))}
+                    {m.auditTrail && m.auditTrail.length > 0 && (
+                      <button
+                        type="button"
+                        onClick={() => setExpandedIdx(expandedIdx === idx ? null : idx)}
+                        style={{
+                          marginLeft: 'auto',
+                          background: 'none',
+                          border: 'none',
+                          cursor: 'pointer',
+                          color: 'var(--ink-secondary)',
+                          fontSize: 11.5,
+                          display: 'inline-flex',
+                          alignItems: 'center',
+                          gap: 3,
+                        }}
+                      >
+                        {expandedIdx === idx ? <ChevronDown size={13} /> : <ChevronRight size={13} />}
+                        Trace
+                      </button>
+                    )}
+                  </div>
+
+                  {expandedIdx === idx && m.auditTrail && (
+                    <ul
+                      className="mono"
+                      style={{
+                        marginTop: 6,
+                        paddingLeft: 16,
+                        fontSize: 11,
+                        color: 'var(--ink-secondary)',
+                        display: 'flex',
+                        flexDirection: 'column',
+                        gap: 3,
+                      }}
+                    >
+                      {m.auditTrail.map((step, tIdx) => (
+                        <li key={tIdx}>{step}</li>
+                      ))}
+                    </ul>
+                  )}
+                </div>
+              )}
             </div>
           ))}
+
           {loading && (
-            <div className="bubble assistant" style={{ fontStyle: 'italic', color: 'var(--text-muted)' }}>
-              Checking schedule & records...
+            <div className="msg-bubble assistant" style={{ color: 'var(--ink-muted)', fontStyle: 'italic' }}>
+              Checking calendar &amp; messages…
             </div>
           )}
         </div>
 
-        <form onSubmit={handleSend} style={{ padding: '16px', display: 'flex', gap: '8px', borderTop: '1px solid var(--border)' }}>
+        <div
+          style={{
+            padding: '10px 16px 0',
+            borderTop: '1px solid var(--border-hairline)',
+            display: 'flex',
+            gap: 6,
+            flexWrap: 'wrap',
+          }}
+        >
+          {SAMPLE_PROMPTS.map((prompt) => (
+            <button
+              key={prompt}
+              type="button"
+              className="tag"
+              style={{ cursor: 'pointer' }}
+              disabled={loading}
+              onClick={() => void sendQuery(prompt)}
+            >
+              {prompt}
+            </button>
+          ))}
+        </div>
+
+        <form onSubmit={handleSubmit} style={{ padding: '12px 16px 16px', display: 'flex', gap: 8 }}>
           <input
             type="text"
-            placeholder="Type caller question (e.g., 'Is Abhishek free tomorrow at 4 PM?')"
+            className="input"
+            placeholder="Ask as a caller…"
             value={inputText}
             onChange={(e) => setInputText(e.target.value)}
-            style={{ flex: 1, padding: '10px 14px', borderRadius: '8px', border: '1px solid var(--border)', outline: 'none' }}
+            style={{ flex: 1, height: 38 }}
           />
-          <button type="submit" className="btn btn-primary" disabled={loading}>
-            <Send size={16} />
+          <button type="submit" className="btn btn-primary" disabled={loading || !inputText.trim()}>
+            <Send size={15} />
           </button>
-          <button type="button" className="btn btn-danger" onClick={handleEnd} title="Hang up">
-            <PhoneOff size={16} />
+          <button type="button" className="btn btn-danger" onClick={handleEnd} title="Save & end simulated call">
+            <PhoneOff size={15} />
+            <span>End</span>
           </button>
         </form>
       </div>

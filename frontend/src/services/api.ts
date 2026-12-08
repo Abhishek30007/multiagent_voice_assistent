@@ -1,52 +1,109 @@
-import { AuthStatus, EmailMessage, CalendarEvent, CallLog, MetricsSummary, SyncStatus } from '../types';
+import {
+  AgentTopology,
+  AuthStatus,
+  CalendarEvent,
+  CallLog,
+  EmailMessage,
+  HealthStatus,
+  MetricsSummary,
+  SimulateTurnResult,
+  SyncStatus,
+} from '../types';
 
 const BASE_URL = '/api/v1';
 
+async function requestJson<T>(url: string, init?: RequestInit): Promise<T> {
+  const res = await fetch(url, init);
+  if (!res.ok) {
+    let detail = `Request failed (${res.status})`;
+    try {
+      const errBody = await res.json();
+      if (errBody?.detail) detail = errBody.detail;
+    } catch {
+      // ignore parse failure
+    }
+    throw new Error(detail);
+  }
+  return res.json();
+}
+
 export const api = {
+  async getHealth(): Promise<HealthStatus> {
+    return requestJson<HealthStatus>(`${BASE_URL}/health`);
+  },
+
   async getAuthStatus(): Promise<AuthStatus> {
-    const res = await fetch(`${BASE_URL}/auth/google/status`);
-    const json = await res.json();
+    const json = await requestJson<{ data: AuthStatus }>(`${BASE_URL}/auth/google/status`);
     return json.data;
   },
 
-  async getEmails(page = 1, category = ''): Promise<{ items: EmailMessage[]; total: number }> {
-    const catQuery = category ? `&category=${encodeURIComponent(category)}` : '';
-    const res = await fetch(`${BASE_URL}/emails?page=${page}&limit=20${catQuery}`);
-    return res.json();
+  async getGoogleAuthUrl(): Promise<string> {
+    const json = await requestJson<{ data: { authorization_url: string } }>(`${BASE_URL}/auth/google/url`);
+    return json.data.authorization_url;
   },
 
-  async getCalendarEvents(): Promise<{ items: CalendarEvent[]; total: number }> {
-    const res = await fetch(`${BASE_URL}/calendar/events?limit=50`);
-    return res.json();
+  async getEmails(
+    page = 1,
+    category = '',
+    search = '',
+    limit = 20
+  ): Promise<{ items: EmailMessage[]; total: number; page: number; total_pages: number }> {
+    const params = new URLSearchParams({
+      page: String(page),
+      limit: String(limit),
+    });
+    if (category) params.set('category', category);
+    if (search.trim()) params.set('search', search.trim());
+    return requestJson(`${BASE_URL}/emails?${params.toString()}`);
   },
 
-  async getCallHistory(page = 1): Promise<{ items: CallLog[]; total: number }> {
-    const res = await fetch(`${BASE_URL}/calls/history?page=${page}&limit=20`);
-    return res.json();
+  async getCalendarEvents(options?: {
+    page?: number;
+    limit?: number;
+    timeMin?: string;
+    search?: string;
+  }): Promise<{ items: CalendarEvent[]; total: number; page: number; total_pages: number }> {
+    const params = new URLSearchParams({
+      page: String(options?.page ?? 1),
+      limit: String(options?.limit ?? 50),
+    });
+    if (options?.timeMin) params.set('time_min', options.timeMin);
+    if (options?.search?.trim()) params.set('search', options.search.trim());
+    return requestJson(`${BASE_URL}/calendar/events?${params.toString()}`);
+  },
+
+  async getCallHistory(page = 1): Promise<{ items: CallLog[]; total: number; page: number; total_pages: number }> {
+    return requestJson(`${BASE_URL}/calls/history?page=${page}&limit=20`);
   },
 
   async getMetrics(): Promise<MetricsSummary> {
-    const res = await fetch(`${BASE_URL}/metrics/dashboard`);
-    const json = await res.json();
+    const json = await requestJson<{ data: MetricsSummary }>(`${BASE_URL}/metrics/dashboard`);
     return json.data;
+  },
+
+  async getTopology(): Promise<AgentTopology> {
+    return requestJson<AgentTopology>(`${BASE_URL}/agent/topology`);
   },
 
   async getSyncStatus(): Promise<SyncStatus> {
-    const res = await fetch(`${BASE_URL}/sync/status`);
-    const json = await res.json();
+    const json = await requestJson<{ data: SyncStatus }>(`${BASE_URL}/sync/status`);
     return json.data;
   },
 
-  async triggerSync(service = 'all'): Promise<void> {
-    await fetch(`${BASE_URL}/sync/${service}`, { method: 'POST' });
+  async triggerSync(service = 'all', forceFull = false): Promise<{ message: string }> {
+    const json = await requestJson<{ message: string }>(
+      `${BASE_URL}/sync/${service}?force_full=${forceFull}`,
+      { method: 'POST' }
+    );
+    return json;
   },
 
   async disconnectGoogle(): Promise<void> {
-    await fetch(`${BASE_URL}/auth/google/disconnect`, { method: 'POST' });
+    await requestJson(`${BASE_URL}/auth/google/disconnect`, { method: 'POST' });
   },
 
-  async simulateVoiceTurn(callerText: string, callId?: string): Promise<any> {
-    const res = await fetch(`${BASE_URL}/voice/simulate_turn`, {
+  async simulateVoiceTurn(callerText: string, callId?: string): Promise<SimulateTurnResult> {
+    const json = await requestJson<{ data: SimulateTurnResult }>(`${BASE_URL}/voice/simulate_turn`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
@@ -54,7 +111,12 @@ export const api = {
         call_id: callId,
       }),
     });
-    const json = await res.json();
     return json.data;
+  },
+
+  async endCall(callId: string): Promise<void> {
+    await requestJson(`${BASE_URL}/voice/end_call?call_id=${encodeURIComponent(callId)}`, {
+      method: 'POST',
+    });
   },
 };

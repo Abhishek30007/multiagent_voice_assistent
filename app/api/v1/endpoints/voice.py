@@ -5,6 +5,8 @@ from pydantic import BaseModel
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.database import get_db
+from app.core.logger import logger
+from app.core.telemetry import metrics_collector
 from app.api.v1.endpoints.auth import get_or_create_owner_user
 from app.voice.adapters.sip_telephony import LiveKitSIPTelephonyAdapter
 from app.voice.adapters.deepgram_stt import DeepgramSTTAdapter
@@ -84,6 +86,8 @@ async def simulate_turn(payload: SimulateTurnRequest, db: AsyncSession = Depends
             "response_text": result["response_text"],
             "latency_ms": result["latency_ms"],
             "evidence_used": result["evidence_used"],
+            "audit_trail": result.get("audit_trail", []),
+            "is_safe": result.get("is_safe", True),
         },
     )
 

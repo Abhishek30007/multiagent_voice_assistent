@@ -65,6 +65,35 @@ export interface SyncStatus {
     service_name: string;
     sync_status: string;
     items_synced: number;
+    last_sync_started_at?: string;
     last_sync_completed_at?: string;
+    error_message?: string | null;
   }>;
+}
+
+export interface HealthStatus {
+  status: string;
+  app_name: string;
+  environment: string;
+  timestamp: string;
+  components: {
+    database: string;
+    redis: string;
+  };
+}
+
+export interface AgentTopology {
+  nodes: Array<{ id: string; name: string; role: string }>;
+  sources: string[];
+}
+
+export interface SimulateTurnResult {
+  call_id: string;
+  turn_number: number;
+  caller_transcript: string;
+  response_text: string;
+  latency_ms: number;
+  evidence_used: Array<{ type: string; id: string; title: string }>;
+  audit_trail?: string[];
+  is_safe?: boolean;
 }
