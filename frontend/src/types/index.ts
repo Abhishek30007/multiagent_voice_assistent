@@ -96,4 +96,6 @@ export interface SimulateTurnResult {
   evidence_used: Array<{ type: string; id: string; title: string }>;
   audit_trail?: string[];
   is_safe?: boolean;
+  interrupted?: boolean;
+  interruption_count?: number;
 }

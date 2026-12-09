@@ -1,7 +1,7 @@
 # OS module environment variables (jaise GEMINI_API_KEY) read karne ke liye
 import os
 # Type annotations
-from typing import Dict, Any
+from typing import Dict, Any, List, Optional
 # LangGraph state schema
 from app.agent.state import AgentState
 # Application configuration settings
@@ -13,9 +13,37 @@ from app.core.logger import logger
 settings = get_settings()
 
 
+def _format_recent_history(chat_history: Optional[List[Dict[str, str]]], current_query: str) -> str:
+    """Format recent conversation turns for the Gemini prompt, preserving [interrupted] cues."""
+    if not chat_history:
+        return "None (first turn of the call)."
+
+    turns = list(chat_history)
+    # Avoid duplicating the current user query if CallSession already appended it
+    if turns and turns[-1].get("role") == "user" and turns[-1].get("content", "").strip() == current_query.strip():
+        turns = turns[:-1]
+
+    recent = turns[-8:]
+    if not recent:
+        return "None (first turn of the call)."
+
+    lines = []
+    for item in recent:
+        speaker = "Caller" if item.get("role") == "user" else "Assistant"
+        content = (item.get("content") or "").strip()
+        if content:
+            lines.append(f"{speaker}: {content}")
+    return "\n".join(lines) if lines else "None (first turn of the call)."
+
+
 # generate_gemini_voice_response: Google Gemini LLM API call karke natural spoken answer banata hai
-def generate_gemini_voice_response(query: str, evidence_summary: str, api_key: str) -> str:
-    """Use Gemini 2.5 Flash to synthesize natural grounded spoken response."""
+def generate_gemini_voice_response(
+    query: str,
+    evidence_summary: str,
+    api_key: str,
+    chat_history: Optional[List[Dict[str, str]]] = None,
+) -> str:
+    """Use Gemini 3.5 Flash to synthesize natural grounded spoken response."""
     try:
         # Google genai official client initialize karte hain
         from google import genai
@@ -25,6 +53,7 @@ def generate_gemini_voice_response(query: str, evidence_summary: str, api_key: s
 
         import datetime
         now_utc = datetime.datetime.now(datetime.timezone.utc)
+        history_block = _format_recent_history(chat_history, query)
 
         # Strict grounding prompt: Model ko saaf bataya gaya hai ki sirf verified evidence se bolo
         prompt = f"""You are Abhishek's AI telephone assistant. A caller is speaking to you.
@@ -33,12 +62,16 @@ Current date and time (UTC): {now_utc.strftime('%A, %B %d, %Y %H:%M')}. Calendar
 Use this to resolve words like "today", "tomorrow" and "next".
 For availability questions: an event in the evidence that overlaps the asked time means he is likely busy then; say what the event is and when.
 Your role: Answer the caller politely, naturally, and concisely (1-2 short spoken sentences).
+If a previous Assistant line ends with [interrupted], the caller cut you off mid-sentence: do not repeat the cut-off reply; respond directly to their new question using the prior context.
 
 CRITICAL GROUNDING RULES:
 1. ONLY state facts that are explicitly provided in the verified evidence below.
 2. NEVER invent or assume any personal details, dates, or commitments.
 3. If the evidence does not answer the question, say: "I don't have verified information about that in Abhishek's schedule or messages. I can take a message for him."
 4. Do not pretend to be Abhishek. Always maintain the AI assistant persona.
+
+RECENT CONVERSATION:
+{history_block}
 
 VERIFIED EVIDENCE:
 {evidence_summary}
@@ -118,7 +151,12 @@ def response_agent_node(state: AgentState) -> Dict[str, Any]:
     # ==================== CASE 4: Gemini LLM Generation (AI aawaz formulate karega) ====================
     gemini_key = os.getenv("GEMINI_API_KEY") or settings.GEMINI_API_KEY
     if gemini_key and not gemini_key.startswith("your-"):
-        llm_response = generate_gemini_voice_response(query, evidence_summary, gemini_key)
+        llm_response = generate_gemini_voice_response(
+            query,
+            evidence_summary,
+            gemini_key,
+            chat_history=state.get("chat_history", []),
+        )
         if llm_response:
             audit_trail.append("Response Agent: Grounded response synthesized via Gemini LLM.")
             return {

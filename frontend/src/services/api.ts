@@ -114,6 +114,18 @@ export const api = {
     return json.data;
   },
 
+  async triggerBargeIn(callId: string, spokenText?: string): Promise<{ interruption_count: number }> {
+    const json = await requestJson<{ data: { interruption_count: number } }>(`${BASE_URL}/voice/barge_in`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        call_id: callId,
+        spoken_text: spokenText,
+      }),
+    });
+    return json.data;
+  },
+
   async endCall(callId: string): Promise<void> {
     await requestJson(`${BASE_URL}/voice/end_call?call_id=${encodeURIComponent(callId)}`, {
       method: 'POST',

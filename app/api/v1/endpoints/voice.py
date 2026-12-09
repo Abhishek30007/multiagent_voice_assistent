@@ -1,16 +1,19 @@
+import asyncio
+import json
 import uuid
 from typing import Dict, Any, Optional
-from fastapi import APIRouter, Depends, HTTPException, Query, status
+from fastapi import APIRouter, Depends, Query, Request, WebSocket, WebSocketDisconnect
+from fastapi.responses import Response
 from pydantic import BaseModel
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core.database import get_db
+from app.core.database import get_db, AsyncSessionLocal
 from app.core.logger import logger
-from app.core.telemetry import metrics_collector
 from app.api.v1.endpoints.auth import get_or_create_owner_user
 from app.voice.adapters.sip_telephony import LiveKitSIPTelephonyAdapter
 from app.voice.adapters.deepgram_stt import DeepgramSTTAdapter
 from app.voice.adapters.cartesia_tts import CartesiaTTSAdapter
+from app.voice.adapters.twilio_adapter import TwilioVoiceAdapter
 from app.voice.session.call_session import CallSession
 from app.schemas.common import APIResponse
 
@@ -32,6 +35,23 @@ class SimulateTurnRequest(BaseModel):
     call_id: Optional[str] = None
     caller_number: Optional[str] = "+15551234567"
     caller_text: str
+
+
+class BargeInRequest(BaseModel):
+    call_id: str
+    spoken_text: Optional[str] = None
+
+
+def _get_or_create_session(call_id: str, caller_number: str, user_id: int) -> CallSession:
+    if call_id not in _active_sessions:
+        _active_sessions[call_id] = CallSession(
+            call_id=call_id,
+            caller_number=caller_number,
+            user_id=user_id,
+            stt_adapter=stt_adapter,
+            tts_adapter=tts_adapter,
+        )
+    return _active_sessions[call_id]
 
 
 @router.post("/token", summary="Generate LiveKit WebRTC Token for Browser Testing")
@@ -56,29 +76,17 @@ async def telephony_webhook(payload: Dict[str, Any], db: AsyncSession = Depends(
 
 @router.post("/simulate_turn", response_model=APIResponse[dict], summary="Simulate Phone Call Conversation Turn")
 async def simulate_turn(payload: SimulateTurnRequest, db: AsyncSession = Depends(get_db)):
-    """Simulate a voice turn for browser-based testing without needing live PSTN connection."""
+    """Simulate a voice turn for browser-based testing, cancelling any in-flight turn on barge-in."""
     user = await get_or_create_owner_user(db)
     call_id = payload.call_id or f"sim_{uuid.uuid4().hex[:8]}"
+    session = _get_or_create_session(call_id, payload.caller_number or "+15551234567", user.id)
 
-    if call_id not in _active_sessions:
-        session = CallSession(
-            call_id=call_id,
-            caller_number=payload.caller_number or "+15551234567",
-            user_id=user.id,
-            stt_adapter=stt_adapter,
-            tts_adapter=tts_adapter,
-        )
-        _active_sessions[call_id] = session
-
-    session = _active_sessions[call_id]
     mock_audio = payload.caller_text.encode("utf-8")
-    
-    # Process turn
-    result = await session.process_caller_audio(mock_audio, db_session=db)
+    result = await session.process_caller_audio(mock_audio, db_session=db, interrupt_active=True)
 
     return APIResponse(
         success=True,
-        message="Turn processed",
+        message="Turn interrupted by barge-in" if result.get("interrupted") else "Turn processed",
         data={
             "call_id": call_id,
             "turn_number": session.turn_count,
@@ -88,7 +96,25 @@ async def simulate_turn(payload: SimulateTurnRequest, db: AsyncSession = Depends
             "evidence_used": result["evidence_used"],
             "audit_trail": result.get("audit_trail", []),
             "is_safe": result.get("is_safe", True),
+            "interrupted": result.get("interrupted", False),
+            "interruption_count": session.interruption_count,
         },
+    )
+
+
+@router.post("/barge_in", response_model=APIResponse[dict], summary="Interrupt Active Voice Turn (Barge-In)")
+async def trigger_barge_in(payload: BargeInRequest, db: AsyncSession = Depends(get_db)):
+    """Interrupt an active AI speech/generation turn and record spoken prefix in chat_history."""
+    session = _active_sessions.get(payload.call_id)
+    if not session:
+        user = await get_or_create_owner_user(db)
+        session = _get_or_create_session(payload.call_id, "+15551234567", user.id)
+
+    info = await session.handle_barge_in(spoken_text=payload.spoken_text)
+    return APIResponse(
+        success=True,
+        message="Barge-in recorded and active turn cancelled",
+        data=info,
     )
 
 
@@ -106,55 +132,195 @@ async def end_call_session(call_id: str = Query(...), db: AsyncSession = Depends
     )
 
 
-from fastapi.responses import Response
-from fastapi import Request
-from app.voice.adapters.twilio_adapter import TwilioVoiceAdapter
-from app.agent.graph import personal_ai_graph
+@router.websocket("/ws/{call_id}")
+async def voice_stream_websocket(websocket: WebSocket, call_id: str):
+    """Full-duplex WebSocket voice session supporting real-time barge-in cancellation."""
+    await websocket.accept()
+    caller_number = websocket.query_params.get("caller_number", "+15551234567")
+
+    async with AsyncSessionLocal() as init_db:
+        user = await get_or_create_owner_user(init_db)
+        session = _get_or_create_session(call_id, caller_number, user.id)
+
+    active_stream_task: Optional[asyncio.Task] = None
+
+    async def _run_and_emit(audio_bytes: bytes, turn_seq: int) -> None:
+        try:
+            async with AsyncSessionLocal() as turn_db:
+                result = await session.process_caller_audio(
+                    audio_bytes,
+                    db_session=turn_db,
+                    interrupt_active=False,
+                )
+            if result.get("interrupted"):
+                return
+            await websocket.send_json({
+                "type": "response",
+                "call_id": call_id,
+                "turn_number": session.turn_count,
+                "turn_seq": turn_seq,
+                "caller_transcript": result["transcript"],
+                "response_text": result["response_text"],
+                "latency_ms": result["latency_ms"],
+                "evidence_used": result["evidence_used"],
+                "audit_trail": result.get("audit_trail", []),
+                "is_safe": result.get("is_safe", True),
+                "interruption_count": session.interruption_count,
+            })
+        except asyncio.CancelledError:
+            # Cancelled cleanly when caller barges in
+            return
+        except Exception as exc:
+            logger.error(f"[{call_id}] WebSocket turn error: {exc}")
+            try:
+                await websocket.send_json({"type": "error", "message": str(exc)})
+            except Exception:
+                pass
+
+    turn_seq = 0
+    try:
+        await websocket.send_json({
+            "type": "ready",
+            "call_id": call_id,
+            "interruption_count": session.interruption_count,
+        })
+
+        while True:
+            raw_msg = await websocket.receive_text()
+            data = json.loads(raw_msg)
+            msg_type = data.get("type")
+
+            if msg_type == "barge_in":
+                if active_stream_task and not active_stream_task.done():
+                    active_stream_task.cancel()
+                info = await session.handle_barge_in(spoken_text=data.get("spoken_text"))
+                await websocket.send_json({"type": "interrupted", **info})
+
+            elif msg_type == "utterance":
+                text = (data.get("text") or "").strip()
+                if not text:
+                    continue
+
+                # Auto-barge-in if a turn is currently running or client reports partial spoken audio
+                if (active_stream_task and not active_stream_task.done()) or data.get("spoken_text"):
+                    if active_stream_task and not active_stream_task.done():
+                        active_stream_task.cancel()
+                    info = await session.handle_barge_in(spoken_text=data.get("spoken_text"))
+                    await websocket.send_json({"type": "interrupted", **info})
+
+                turn_seq += 1
+                await websocket.send_json({"type": "turn_started", "turn_seq": turn_seq})
+                active_stream_task = asyncio.create_task(_run_and_emit(text.encode("utf-8"), turn_seq))
+
+            elif msg_type == "end_call":
+                if active_stream_task and not active_stream_task.done():
+                    active_stream_task.cancel()
+                popped = _active_sessions.pop(call_id, None)
+                if popped:
+                    async with AsyncSessionLocal() as end_db:
+                        await popped.end_call(db_session=end_db, status="completed")
+                await websocket.send_json({"type": "call_ended", "call_id": call_id})
+                break
+
+    except WebSocketDisconnect:
+        if active_stream_task and not active_stream_task.done():
+            active_stream_task.cancel()
+        logger.info(f"[{call_id}] Voice WebSocket disconnected.")
 
 
 @router.post("/twilio/incoming", summary="Twilio Incoming Telephone Call Webhook")
-async def twilio_incoming_call(request: Request):
-    """Twilio Webhook: Initial incoming phone call connection."""
+async def twilio_incoming_call(request: Request, db: AsyncSession = Depends(get_db)):
+    """Twilio Webhook: Initial incoming phone call connection with barge-in enabled."""
     form = await request.form()
-    caller = form.get("From", "Unknown")
-    logger.info(f"Incoming Twilio phone call from {caller}")
+    caller = str(form.get("From", "Unknown"))
+    call_sid = str(form.get("CallSid", f"tw_{uuid.uuid4().hex[:8]}"))
+    logger.info(f"Incoming Twilio phone call {call_sid} from {caller}")
 
-    greeting = "Hello, I am Abhishek's AI assistant. He is currently unavailable."
-    twiml = TwilioVoiceAdapter.generate_twiml_greeting(greeting)
+    user = await get_or_create_owner_user(db)
+    session = _get_or_create_session(call_sid, caller, user.id)
+    greeting = await session.get_greeting()
+
+    # Keep TwiML concise (greeting already ends with "How may I help you?")
+    twiml = TwilioVoiceAdapter.generate_twiml_greeting(
+        "Hello, I am Abhishek's AI assistant. He is currently unavailable."
+    )
+    if not greeting:
+        twiml = TwilioVoiceAdapter.generate_twiml_greeting("Hello.")
     return Response(content=twiml, media_type="application/xml")
 
 
 @router.post("/twilio/process_speech", summary="Twilio Speech Processing Turn")
 async def twilio_process_speech(request: Request, db: AsyncSession = Depends(get_db)):
-    """Twilio Webhook: Receives transcribed caller speech and returns AI answer in TwiML."""
+    """Twilio Webhook: Stateful speech turn tied to CallSid with barge-in TwiML."""
     form = await request.form()
-    speech_result = form.get("SpeechResult", "")
-    caller = form.get("From", "Unknown Caller")
-    call_sid = form.get("CallSid", "tw_call")
+    speech_result = str(form.get("SpeechResult", "")).strip()
+    caller = str(form.get("From", "Unknown Caller"))
+    call_sid = str(form.get("CallSid", "tw_call"))
 
     user = await get_or_create_owner_user(db)
-    agent_input = {
-        "query": speech_result,
-        "caller_phone": str(caller),
-        "call_id": str(call_sid),
-        "chat_history": [],
-        "route": None,
-        "needs_calendar": False,
-        "needs_gmail": False,
-        "retrieved_evidence": [],
-        "evidence_valid": False,
-        "evidence_summary": None,
-        "is_safe": True,
-        "safety_violations": [],
-        "is_injection_attempt": False,
-        "response_text": "",
-        "sources_used": [],
-        "audit_trail": [],
-    }
+    session = _get_or_create_session(call_sid, caller, user.id)
 
-    config = {"configurable": {"db_session": db, "user_id": user.id}}
-    agent_result = await personal_ai_graph.ainvoke(agent_input, config=config)
-    reply_text = agent_result.get("response_text", "I can take a message for Abhishek.")
+    if not speech_result:
+        twiml = TwilioVoiceAdapter.generate_twiml_response("Sorry, I didn't catch that. Could you repeat?")
+        return Response(content=twiml, media_type="application/xml")
+
+    result = await session.process_caller_audio(
+        speech_result.encode("utf-8"),
+        db_session=db,
+        interrupt_active=True,
+    )
+    reply_text = result.get("response_text") or "I can take a message for Abhishek."
 
     twiml = TwilioVoiceAdapter.generate_twiml_response(reply_text)
     return Response(content=twiml, media_type="application/xml")
+
+
+@router.post("/twilio/stream_twiml", summary="Twilio Media Streams TwiML Entry")
+async def twilio_stream_twiml(request: Request):
+    """Returns TwiML <Connect><Stream> pointing to /api/v1/voice/twilio/media_stream."""
+    host = request.headers.get("host", "localhost:8000")
+    scheme = "wss" if request.url.scheme == "https" else "ws"
+    ws_url = f"{scheme}://{host}/api/v1/voice/twilio/media_stream"
+    twiml = TwilioVoiceAdapter.generate_twiml_stream(
+        stream_ws_url=ws_url,
+        greeting="Hello, I am Abhishek's AI assistant. How may I help you?",
+    )
+    return Response(content=twiml, media_type="application/xml")
+
+
+@router.websocket("/twilio/media_stream")
+async def twilio_media_stream(websocket: WebSocket):
+    """Twilio Media Streams WebSocket handler supporting real-time stream clear on barge-in."""
+    await websocket.accept()
+    call_sid = "tw_stream"
+    stream_sid = ""
+    session: Optional[CallSession] = None
+
+    try:
+        while True:
+            raw = await websocket.receive_text()
+            event = json.loads(raw)
+            ev_type = event.get("event")
+
+            if ev_type == "start":
+                start_meta = event.get("start", {})
+                call_sid = start_meta.get("callSid", call_sid)
+                stream_sid = start_meta.get("streamSid", "")
+                async with AsyncSessionLocal() as db:
+                    user = await get_or_create_owner_user(db)
+                    session = _get_or_create_session(call_sid, "Twilio Caller", user.id)
+                logger.info(f"[{call_sid}] Twilio Media Stream started (streamSid={stream_sid})")
+
+            elif ev_type == "barge_in" and session is not None:
+                await session.handle_barge_in(spoken_text=event.get("spoken_text"))
+                if stream_sid:
+                    await websocket.send_json({"event": "clear", "streamSid": stream_sid})
+
+            elif ev_type == "stop":
+                if call_sid in _active_sessions:
+                    popped = _active_sessions.pop(call_sid)
+                    async with AsyncSessionLocal() as end_db:
+                        await popped.end_call(db_session=end_db, status="completed")
+                break
+    except WebSocketDisconnect:
+        logger.info(f"[{call_sid}] Twilio Media Stream disconnected.")
