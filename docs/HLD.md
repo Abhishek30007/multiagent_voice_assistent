@@ -2,7 +2,7 @@
 
 This document defines the High-Level Design for **Abhishek's Personal AI Twin**, a real-time, voice-capable AI telephone representative grounded strictly in the owner's synced **Gmail** and **Google Calendar** records.
 
-> Related docs: [ARCHITECTURE.md](./ARCHITECTURE.md) · [PROJECT_DOCUMENTATION.md](./PROJECT_DOCUMENTATION.md) · [GCP_DEPLOYMENT.md](./GCP_DEPLOYMENT.md) · [README.md](../README.md)
+> Related docs: [PRD.md](./PRD.md) · [ARCHITECTURE.md](./ARCHITECTURE.md) · [PROJECT_DOCUMENTATION.md](./PROJECT_DOCUMENTATION.md) · [GCP_DEPLOYMENT.md](./GCP_DEPLOYMENT.md) · [README.md](../README.md)
 
 ---
 
