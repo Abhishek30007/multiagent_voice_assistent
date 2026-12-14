@@ -1,5 +1,26 @@
 # Production Google Cloud Platform (GCP) Deployment Guide
 
+## Quick deploy (lean setup, about $10-15/month)
+
+`scripts/deploy_gcp.ps1` deploys the whole app in one command:
+
+- **Cloud Run**: one service that runs the FastAPI backend and also serves the built dashboard (same origin, so no proxy or CORS setup).
+- **Cloud SQL**: the smallest Postgres 16 instance (`db-f1-micro`).
+- **Secret Manager**: API keys copied from your local `.env`. They are never put in the image.
+
+Redis is skipped because the app falls back to in-memory locks, and `max-instances` is 1 because live call sessions are kept in memory.
+
+1. Install the Google Cloud CLI: https://cloud.google.com/sdk/docs/install
+2. Sign in: `gcloud auth login`
+3. Deploy: `.\scripts\deploy_gcp.ps1 -ProjectId <your-project-id>` (default region `asia-south1`)
+4. Add the redirect URI that the script prints to your OAuth client in Cloud Console, then click "Connect Google" in Settings.
+
+The service is **private by default** because it exposes your Gmail and Calendar data and has no login of its own. Open it with `gcloud run services proxy personal-ai-twin --region asia-south1 --port 8080`. Add `-Public` only if Twilio needs to reach the webhooks.
+
+The sections below describe the larger setup (Memorystore, Celery workers, GKE voice workers).
+
+---
+
 This guide describes how to deploy the Personal AI Twin system to Google Cloud Platform with production-grade reliability, security, and scalability.
 
 ---
@@ -65,7 +86,7 @@ gcloud run deploy personal-ai-twin-backend \
     --platform managed \
     --region us-central1 \
     --allow-unauthenticated \
-    --set-env-vars APP_ENV=production,OWNER_NAME=Abhishek,OWNER_EMAIL=abhishekkumarsaw414@gmail.com \
+    --set-env-vars APP_ENV=production,OWNER_NAME=YourName,OWNER_EMAIL=you@example.com \
     --set-secrets TOKEN_ENCRYPTION_KEY=TOKEN_ENCRYPTION_KEY:latest,GOOGLE_CLIENT_ID=GOOGLE_CLIENT_ID:latest,GOOGLE_CLIENT_SECRET=GOOGLE_CLIENT_SECRET:latest,LIVEKIT_API_KEY=LIVEKIT_API_KEY:latest,LIVEKIT_API_SECRET=LIVEKIT_API_SECRET:latest \
     --add-cloudsql-instances $PROJECT_ID:us-central1:personal-ai-twin-db
 ```

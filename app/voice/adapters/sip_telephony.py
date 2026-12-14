@@ -1,9 +1,8 @@
-import os
 import uuid
-import datetime
 from typing import Dict, Any, Optional
 from livekit import api
 from app.voice.adapters.base import BaseTelephonyAdapter
+from app.core.config import get_settings
 from app.core.logger import logger
 
 
@@ -16,9 +15,11 @@ class LiveKitSIPTelephonyAdapter(BaseTelephonyAdapter):
         api_secret: Optional[str] = None,
         ws_url: Optional[str] = None,
     ):
-        self.api_key = api_key or os.getenv("LIVEKIT_API_KEY", "devkey")
-        self.api_secret = api_secret or os.getenv("LIVEKIT_API_SECRET", "secret123456789012345678901234")
-        self.ws_url = ws_url or os.getenv("LIVEKIT_URL", "wss://livekit.example.com")
+        settings = get_settings()
+        # Dev defaults keep token generation working when LiveKit is not configured
+        self.api_key = api_key or settings.LIVEKIT_API_KEY or "devkey"
+        self.api_secret = api_secret or settings.LIVEKIT_API_SECRET or "devsecret-change-me-0123456789abcdef"
+        self.ws_url = ws_url or settings.LIVEKIT_URL
 
     def create_token_for_caller(self, room_name: str, identity: str) -> str:
         """Create a LiveKit participant token for voice streaming."""

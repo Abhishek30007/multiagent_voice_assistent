@@ -33,6 +33,11 @@ class Settings(BaseSettings):
         description="Sync database connection string for Alembic/Celery.",
     )
 
+    # Where the dashboard lives (used for the redirect after Google sign-in)
+    FRONTEND_URL: str = "http://localhost:3000"
+    # True in the Docker/Cloud Run image: FastAPI also serves the built dashboard
+    SERVE_FRONTEND: bool = False
+
     # Redis Configuration
     REDIS_URL: str = "redis://localhost:6379/0"
 

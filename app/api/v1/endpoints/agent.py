@@ -6,6 +6,7 @@ from app.api.v1.endpoints.auth import get_or_create_owner_user
 from app.schemas.agent import AgentQueryRequest, AgentQueryResponse
 from app.schemas.common import APIResponse
 from app.agent.graph import personal_ai_graph
+from app.agent.state import new_agent_state
 from app.core.logger import logger
 
 router = APIRouter()
@@ -19,24 +20,13 @@ async def query_agent(
     """Execute LangGraph multi-agent telephone reasoning flow."""
     user = await get_or_create_owner_user(db)
 
-    initial_state = {
-        "query": payload.query,
-        "caller_phone": payload.caller_phone,
-        "call_id": payload.call_id,
-        "chat_history": payload.chat_history or [],
-        "route": None,
-        "needs_calendar": False,
-        "needs_gmail": False,
-        "retrieved_evidence": [],
-        "evidence_valid": False,
-        "evidence_summary": None,
-        "is_safe": True,
-        "safety_violations": [],
-        "is_injection_attempt": False,
-        "response_text": "",
-        "sources_used": [],
-        "audit_trail": [f"Session started for caller '{payload.caller_phone or 'Anonymous'}'."],
-    }
+    initial_state = new_agent_state(
+        query=payload.query,
+        caller_phone=payload.caller_phone,
+        call_id=payload.call_id,
+        chat_history=payload.chat_history,
+        audit_trail=[f"Session started for caller '{payload.caller_phone or 'Anonymous'}'."],
+    )
 
     try:
         config = {

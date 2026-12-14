@@ -5,6 +5,7 @@ from typing import Dict, Any, List, Optional
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.agent.graph import personal_ai_graph
+from app.agent.state import new_agent_state
 from app.models.call_log import CallLog
 from app.voice.adapters.deepgram_stt import DeepgramSTTAdapter
 from app.voice.adapters.cartesia_tts import CartesiaTTSAdapter
@@ -122,24 +123,12 @@ class CallSession:
             raise asyncio.CancelledError()
 
         # 2. Invoke LangGraph multi-agent workflow
-        agent_input = {
-            "query": transcript,
-            "caller_phone": self.caller_number,
-            "call_id": self.call_id,
-            "chat_history": list(self.chat_history),
-            "route": None,
-            "needs_calendar": False,
-            "needs_gmail": False,
-            "retrieved_evidence": [],
-            "evidence_valid": False,
-            "evidence_summary": None,
-            "is_safe": True,
-            "safety_violations": [],
-            "is_injection_attempt": False,
-            "response_text": "",
-            "sources_used": [],
-            "audit_trail": [],
-        }
+        agent_input = new_agent_state(
+            query=transcript,
+            caller_phone=self.caller_number,
+            call_id=self.call_id,
+            chat_history=self.chat_history,
+        )
 
         config = {
             "configurable": {

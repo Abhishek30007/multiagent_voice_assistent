@@ -78,7 +78,7 @@ async def google_auth_callback(
             background_tasks.add_task(_run_background_sync_all, user.id, True)
 
         return RedirectResponse(
-            url="http://localhost:3000/?tab=settings&connected=true",
+            url=f"{settings.FRONTEND_URL}/?tab=settings&connected=true",
             status_code=status.HTTP_302_FOUND,
         )
     except Exception as e:

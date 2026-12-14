@@ -1,22 +1,24 @@
-import os
 import httpx
 from typing import Optional
 from app.voice.adapters.base import BaseTTSAdapter
+from app.core.config import get_settings
 from app.core.logger import logger
+
+# Placeholder WAV header returned when no TTS key is set or the API call fails
+SILENT_WAV_HEADER = b"RIFF\x24\x00\x00\x00WAVEfmt \x10\x00\x00\x00\x01\x00\x01\x00\x80>\x00\x00\x00}\x00\x00\x02\x00\x10\x00data\x00\x00\x00\x00"
 
 
 class CartesiaTTSAdapter(BaseTTSAdapter):
     """Text-to-Speech adapter powered by Cartesia / ElevenLabs with test fallback."""
 
     def __init__(self, api_key: str | None = None):
-        self.api_key = api_key or os.getenv("CARTESIA_API_KEY", "") or os.getenv("ELEVENLABS_API_KEY", "")
+        self.api_key = api_key or get_settings().CARTESIA_API_KEY
 
     async def synthesize(self, text: str, voice_id: Optional[str] = None) -> bytes:
         if not self.api_key:
             # Generate deterministic mock audio bytes (RIFF WAV header stub)
             logger.info("TTS API key not configured. Emitting test synthetic WAV bytes.")
-            wav_header = b"RIFF\x24\x00\x00\x00WAVEfmt \x10\x00\x00\x00\x01\x00\x01\x00\x80>\x00\x00\x00}\x00\x00\x02\x00\x10\x00data\x00\x00\x00\x00"
-            return wav_header + text.encode("utf-8")
+            return SILENT_WAV_HEADER + text.encode("utf-8")
 
         url = "https://api.cartesia.ai/tts/bytes"
         headers = {
@@ -45,5 +47,4 @@ class CartesiaTTSAdapter(BaseTTSAdapter):
                 return res.content
         except Exception as e:
             logger.warning(f"Cartesia TTS synthesis error: {e}. Falling back to synthetic WAV bytes.")
-            wav_header = b"RIFF\x24\x00\x00\x00WAVEfmt \x10\x00\x00\x00\x01\x00\x01\x00\x80>\x00\x00\x00}\x00\x00\x02\x00\x10\x00data\x00\x00\x00\x00"
-            return wav_header + text.encode("utf-8")
+            return SILENT_WAV_HEADER + text.encode("utf-8")

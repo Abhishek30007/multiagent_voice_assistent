@@ -1,6 +1,6 @@
-import os
 import httpx
 from app.voice.adapters.base import BaseSTTAdapter
+from app.core.config import get_settings
 from app.core.logger import logger
 
 
@@ -8,7 +8,8 @@ class DeepgramSTTAdapter(BaseSTTAdapter):
     """Speech-to-Text adapter powered by Deepgram with resilient test fallback."""
 
     def __init__(self, api_key: str | None = None):
-        self.api_key = api_key or os.getenv("DEEPGRAM_API_KEY", "")
+        # Read from settings so the key in .env is picked up (os.getenv does not see .env)
+        self.api_key = api_key or get_settings().DEEPGRAM_API_KEY
 
     async def transcribe(self, audio_data: bytes, mime_type: str = "audio/wav") -> str:
         # Check if caller passed direct text simulation bytes

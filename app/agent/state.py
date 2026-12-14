@@ -61,3 +61,31 @@ class AgentState(TypedDict):
     
     # Har step ka audit log / trail taaki pata chal sake kis agent ne kab kya kiya
     audit_trail: List[str]
+
+
+def new_agent_state(
+    query: str,
+    caller_phone: Optional[str] = None,
+    call_id: Optional[str] = None,
+    chat_history: Optional[List[Dict[str, str]]] = None,
+    audit_trail: Optional[List[str]] = None,
+) -> AgentState:
+    """Build a fresh AgentState for one caller question, with every field at its default."""
+    return AgentState(
+        query=query,
+        caller_phone=caller_phone,
+        call_id=call_id,
+        chat_history=list(chat_history or []),
+        route=None,
+        needs_calendar=False,
+        needs_gmail=False,
+        retrieved_evidence=[],
+        evidence_valid=False,
+        evidence_summary=None,
+        is_safe=True,
+        safety_violations=[],
+        is_injection_attempt=False,
+        response_text="",
+        sources_used=[],
+        audit_trail=list(audit_trail or []),
+    )

@@ -14,22 +14,14 @@ from app.agent.nodes.response_agent import response_agent_node
 # route_supervisor: Supervisor ke decision ke mutabiq agla rasta (node) choose karta hai
 def route_supervisor(state: AgentState) -> str:
     """Conditional routing based on supervisor node output."""
-    route = state.get("route", "both")
-    # Agar prompt injection ya attack tha -> safety_agent par jao
-    if route == "safety_block":
-        return "safety_agent"
-    # Agar direct greeting thi -> seedha validator/response par jao
-    elif route == "direct":
-        return "evidence_validator"
-    # Agar sirf email dekhna hai -> gmail_agent par jao
-    elif route == "gmail":
-        return "gmail_agent"
-    # Agar sirf calendar dekhna hai -> calendar_agent par jao
-    elif route == "calendar":
-        return "calendar_agent"
-    # Default: dono dekhne hain toh pehle calendar_agent par jao
-    else:
-        return "calendar_agent"
+    # route -> next node. "both" (and anything unknown) starts with calendar, then gmail.
+    next_node = {
+        "safety_block": "safety_agent",     # prompt injection / attack
+        "direct": "evidence_validator",     # greeting, no lookup needed
+        "gmail": "gmail_agent",
+        "calendar": "calendar_agent",
+    }
+    return next_node.get(state.get("route"), "calendar_agent")
 
 
 # build_multiagent_graph: LangGraph workflow ko construct aur compile karta hai

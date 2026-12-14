@@ -1,5 +1,3 @@
-# OS module environment variables (jaise GEMINI_API_KEY) read karne ke liye
-import os
 # Type annotations
 from typing import Dict, Any, List, Optional
 # LangGraph state schema
@@ -149,7 +147,7 @@ def response_agent_node(state: AgentState) -> Dict[str, Any]:
         }
 
     # ==================== CASE 4: Gemini LLM Generation (AI aawaz formulate karega) ====================
-    gemini_key = os.getenv("GEMINI_API_KEY") or settings.GEMINI_API_KEY
+    gemini_key = settings.GEMINI_API_KEY
     if gemini_key and not gemini_key.startswith("your-"):
         llm_response = generate_gemini_voice_response(
             query,

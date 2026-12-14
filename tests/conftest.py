@@ -13,6 +13,11 @@ from app.core.config import get_settings
 
 settings = get_settings()
 
+# Keep tests offline: blank the real API keys loaded from .env so every
+# adapter uses its built-in mock/fallback instead of calling paid services.
+for _key in ("GEMINI_API_KEY", "DEEPGRAM_API_KEY", "CARTESIA_API_KEY"):
+    setattr(settings, _key, "")
+
 TEST_DB_URL = "sqlite+aiosqlite:///:memory:"
 
 test_engine = create_async_engine(

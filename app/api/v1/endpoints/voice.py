@@ -54,6 +54,20 @@ def _get_or_create_session(call_id: str, caller_number: str, user_id: int) -> Ca
     return _active_sessions[call_id]
 
 
+def _cancel_if_running(task: Optional[asyncio.Task]) -> None:
+    """Cancel an in-flight turn task (used when the caller barges in or hangs up)."""
+    if task and not task.done():
+        task.cancel()
+
+
+async def _end_and_save_session(call_id: str) -> None:
+    """Remove a call from the registry and write its call log to the database."""
+    session = _active_sessions.pop(call_id, None)
+    if session:
+        async with AsyncSessionLocal() as db:
+            await session.end_call(db_session=db, status="completed")
+
+
 @router.post("/token", summary="Generate LiveKit WebRTC Token for Browser Testing")
 async def generate_webrtc_token(payload: WebRTCTokenRequest):
     """Generates an authorized WebRTC token to connect browser audio directly to LiveKit."""
@@ -191,8 +205,7 @@ async def voice_stream_websocket(websocket: WebSocket, call_id: str):
             msg_type = data.get("type")
 
             if msg_type == "barge_in":
-                if active_stream_task and not active_stream_task.done():
-                    active_stream_task.cancel()
+                _cancel_if_running(active_stream_task)
                 info = await session.handle_barge_in(spoken_text=data.get("spoken_text"))
                 await websocket.send_json({"type": "interrupted", **info})
 
@@ -202,9 +215,9 @@ async def voice_stream_websocket(websocket: WebSocket, call_id: str):
                     continue
 
                 # Auto-barge-in if a turn is currently running or client reports partial spoken audio
-                if (active_stream_task and not active_stream_task.done()) or data.get("spoken_text"):
-                    if active_stream_task and not active_stream_task.done():
-                        active_stream_task.cancel()
+                turn_running = active_stream_task is not None and not active_stream_task.done()
+                if turn_running or data.get("spoken_text"):
+                    _cancel_if_running(active_stream_task)
                     info = await session.handle_barge_in(spoken_text=data.get("spoken_text"))
                     await websocket.send_json({"type": "interrupted", **info})
 
@@ -213,18 +226,13 @@ async def voice_stream_websocket(websocket: WebSocket, call_id: str):
                 active_stream_task = asyncio.create_task(_run_and_emit(text.encode("utf-8"), turn_seq))
 
             elif msg_type == "end_call":
-                if active_stream_task and not active_stream_task.done():
-                    active_stream_task.cancel()
-                popped = _active_sessions.pop(call_id, None)
-                if popped:
-                    async with AsyncSessionLocal() as end_db:
-                        await popped.end_call(db_session=end_db, status="completed")
+                _cancel_if_running(active_stream_task)
+                await _end_and_save_session(call_id)
                 await websocket.send_json({"type": "call_ended", "call_id": call_id})
                 break
 
     except WebSocketDisconnect:
-        if active_stream_task and not active_stream_task.done():
-            active_stream_task.cancel()
+        _cancel_if_running(active_stream_task)
         logger.info(f"[{call_id}] Voice WebSocket disconnected.")
 
 
@@ -238,14 +246,12 @@ async def twilio_incoming_call(request: Request, db: AsyncSession = Depends(get_
 
     user = await get_or_create_owner_user(db)
     session = _get_or_create_session(call_sid, caller, user.id)
-    greeting = await session.get_greeting()
+    await session.get_greeting()  # records the greeting in the call's chat history
 
-    # Keep TwiML concise (greeting already ends with "How may I help you?")
+    # Spoken greeting kept short; the Gather prompt asks how we can help
     twiml = TwilioVoiceAdapter.generate_twiml_greeting(
         "Hello, I am Abhishek's AI assistant. He is currently unavailable."
     )
-    if not greeting:
-        twiml = TwilioVoiceAdapter.generate_twiml_greeting("Hello.")
     return Response(content=twiml, media_type="application/xml")
 
 
@@ -317,10 +323,7 @@ async def twilio_media_stream(websocket: WebSocket):
                     await websocket.send_json({"event": "clear", "streamSid": stream_sid})
 
             elif ev_type == "stop":
-                if call_sid in _active_sessions:
-                    popped = _active_sessions.pop(call_sid)
-                    async with AsyncSessionLocal() as end_db:
-                        await popped.end_call(db_session=end_db, status="completed")
+                await _end_and_save_session(call_sid)
                 break
     except WebSocketDisconnect:
         logger.info(f"[{call_sid}] Twilio Media Stream disconnected.")

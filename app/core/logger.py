@@ -20,6 +20,7 @@ def setup_logging():
     logging.getLogger("googleapiclient.discovery_cache").setLevel(logging.ERROR)
     logging.getLogger("urllib3").setLevel(logging.WARNING)
     logging.getLogger("asyncio").setLevel(logging.WARNING)
+    logging.getLogger("aiosqlite").setLevel(logging.WARNING)  # logs every SQL call at DEBUG
 
 
 logger = logging.getLogger("personal_ai_twin")
