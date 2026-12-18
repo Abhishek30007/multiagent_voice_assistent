@@ -45,6 +45,7 @@ async def query_agent(
                 is_safe=final_state.get("is_safe", True),
                 evidence_valid=final_state.get("evidence_valid", False),
                 sources_used=final_state.get("sources_used", []),
+                cited_sources=final_state.get("cited_sources", []),
                 audit_trail=final_state.get("audit_trail", []),
             ),
         )

@@ -48,6 +48,7 @@ class Settings(BaseSettings):
 
     # AI & Voice API Keys
     GEMINI_API_KEY: str = ""
+    GEMINI_TEMPERATURE: float = 0.2
     DEEPGRAM_API_KEY: str = ""
     CARTESIA_API_KEY: str = ""
     LIVEKIT_API_KEY: str = ""

@@ -1,5 +1,6 @@
-# Type annotations
-from typing import Dict, Any, List, Optional
+# Regex and standard typing
+import re
+from typing import Dict, Any, List, Optional, Tuple
 # LangGraph state schema
 from app.agent.state import AgentState
 # Application configuration settings
@@ -9,6 +10,36 @@ from app.core.logger import logger
 
 # Global settings load karte hain
 settings = get_settings()
+
+ABSTENTION_PHRASE = "i don't have verified information"
+CITATION_PATTERN = re.compile(r"\[(E\d+)\]")
+
+
+def validate_and_strip_citations(
+    text: str,
+    evidence_refs: Dict[str, Dict[str, str]],
+) -> Tuple[bool, str, List[Dict[str, str]]]:
+    """Validate inline [E#] citations against evidence_refs and strip markers for TTS."""
+    raw_ids = CITATION_PATTERN.findall(text)
+    unique_ids = list(dict.fromkeys(raw_ids))
+    is_abstention = ABSTENTION_PHRASE in text.lower()
+
+    if not unique_ids:
+        if is_abstention:
+            return True, text.strip(), []
+        return False, "", []
+
+    unknown_ids = [ref for ref in unique_ids if ref not in evidence_refs]
+    if unknown_ids:
+        return False, "", []
+
+    cleaned = CITATION_PATTERN.sub("", text)
+    cleaned = re.sub(r"[ \t]{2,}", " ", cleaned)
+    cleaned = re.sub(r"\s+([.,!?;:])", r"\1", cleaned)
+    cleaned = cleaned.strip()
+
+    cited_sources = [evidence_refs[ref] for ref in unique_ids]
+    return True, cleaned, cited_sources
 
 
 def _format_recent_history(chat_history: Optional[List[Dict[str, str]]], current_query: str) -> str:
@@ -59,7 +90,7 @@ He is currently unavailable.
 Current date and time (UTC): {now_utc.strftime('%A, %B %d, %Y %H:%M')}. Calendar times below are UTC.
 Use this to resolve words like "today", "tomorrow" and "next".
 For availability questions: an event in the evidence that overlaps the asked time means he is likely busy then; say what the event is and when.
-Your role: Answer the caller politely, naturally, and concisely (1-2 short spoken sentences).
+Your role: Answer the caller politely, naturally, and concisely (1-2 short spoken sentences), mentioning the source naturally (e.g., "According to his calendar..." or "In an email from ...").
 If a previous Assistant line ends with [interrupted], the caller cut you off mid-sentence: do not repeat the cut-off reply; respond directly to their new question using the prior context.
 
 CRITICAL GROUNDING RULES:
@@ -67,6 +98,7 @@ CRITICAL GROUNDING RULES:
 2. NEVER invent or assume any personal details, dates, or commitments.
 3. If the evidence does not answer the question, say: "I don't have verified information about that in Abhishek's schedule or messages. I can take a message for him."
 4. Do not pretend to be Abhishek. Always maintain the AI assistant persona.
+5. After every fact, add the evidence id it came from in square brackets, e.g. [E1]. Use only ids listed in VERIFIED EVIDENCE. If no evidence supports the answer, give the 'I don't have verified information' sentence with no ids.
 
 RECENT CONVERSATION:
 {history_block}
@@ -87,6 +119,10 @@ CONCISE SPOKEN RESPONSE:"""
                 response = client.models.generate_content(
                     model=model_name,
                     contents=prompt,
+                    config=types.GenerateContentConfig(
+                        temperature=settings.GEMINI_TEMPERATURE,
+                        max_output_tokens=150,
+                    ),
                 )
                 if response and response.text:
                     return response.text.strip()
@@ -111,6 +147,7 @@ def response_agent_node(state: AgentState) -> Dict[str, Any]:
     safety_violations = state.get("safety_violations", [])
     evidence_valid = state.get("evidence_valid", False)
     evidence_summary = state.get("evidence_summary")
+    evidence_refs = state.get("evidence_refs") or {}
     audit_trail = list(state.get("audit_trail", []))
 
     # ==================== CASE 1: Safety Block (Agar query unsafe thi) ====================
@@ -125,6 +162,7 @@ def response_agent_node(state: AgentState) -> Dict[str, Any]:
             response_text = "I cannot share that confidential information over the phone. I can take a message for Abhishek if you'd like."
         return {
             "response_text": response_text,
+            "cited_sources": [],
             "audit_trail": audit_trail,
         }
 
@@ -134,6 +172,7 @@ def response_agent_node(state: AgentState) -> Dict[str, Any]:
         audit_trail.append("Response Agent: Delivering standard AI introduction greeting.")
         return {
             "response_text": "Hello, I'm Abhishek's AI assistant. He is currently unavailable. How may I help you today?",
+            "cited_sources": [],
             "audit_trail": audit_trail,
         }
 
@@ -143,6 +182,7 @@ def response_agent_node(state: AgentState) -> Dict[str, Any]:
         audit_trail.append("Response Agent: Abstaining due to lack of verified personal evidence.")
         return {
             "response_text": "I don't have verified information about that in Abhishek's schedule or messages. I can take a message for him.",
+            "cited_sources": [],
             "audit_trail": audit_trail,
         }
 
@@ -156,11 +196,19 @@ def response_agent_node(state: AgentState) -> Dict[str, Any]:
             chat_history=state.get("chat_history", []),
         )
         if llm_response:
-            audit_trail.append("Response Agent: Grounded response synthesized via Gemini LLM.")
-            return {
-                "response_text": llm_response,
-                "audit_trail": audit_trail,
-            }
+            is_valid, clean_response, cited_sources = validate_and_strip_citations(
+                llm_response, evidence_refs
+            )
+            if is_valid:
+                audit_trail.append("Response Agent: Grounded response synthesized via Gemini LLM.")
+                return {
+                    "response_text": clean_response,
+                    "sources_used": cited_sources,
+                    "cited_sources": cited_sources,
+                    "audit_trail": audit_trail,
+                }
+            logger.warning(f"Response Agent: citation check failed for reply: {llm_response!r}")
+            audit_trail.append("Response Agent: citation check failed")
 
     # ==================== CASE 5: Deterministic Fallback (Offline / Fail-Safe) ====================
     # Agar internet/API down ho tab bhi phone call kharab na ho, deterministic template use karo
@@ -191,5 +239,6 @@ def response_agent_node(state: AgentState) -> Dict[str, Any]:
     audit_trail.append(f"Response Agent: Grounded response generated successfully.")
     return {
         "response_text": response_text,
+        "cited_sources": [],
         "audit_trail": audit_trail,
     }

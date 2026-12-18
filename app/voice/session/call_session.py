@@ -152,7 +152,11 @@ class CallSession:
         self._pending_response_text = response_text
         self._is_speaking = True
 
-        # Record used sources
+        # Record used sources and log cited sources for this turn
+        cited_sources = agent_result.get("cited_sources", [])
+        logger.info(
+            f"[{self.call_id}] Turn {self.turn_count} cited sources: {cited_sources}"
+        )
         for s in agent_result.get("sources_used", []):
             if s not in self.evidence_sources:
                 self.evidence_sources.append(s)

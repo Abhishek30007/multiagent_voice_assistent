@@ -25,12 +25,14 @@ def evidence_validation_node(state: AgentState) -> Dict[str, Any]:
             "evidence_valid": True,       # Valid maano taaki response agent greeting bol sake
             "evidence_summary": "General conversational query. No personal record lookup required.",
             "sources_used": [],           # Koi source use nahi hua
+            "evidence_refs": {},
             "audit_trail": audit_trail,
         }
 
     # ==================== STEP 2: Format and Validate Retrieved Sources ====================
     sources_used = []    # Sources ki clean list banayenge
     summary_parts = []   # Prompt mein bhejne ke liye readable summary banayenge
+    evidence_refs: Dict[str, Dict[str, str]] = {}  # ref id (E1, E2...) -> source dict
 
     # Jo evidence mila usme har item ko loop karke inspect karte hain
     for item in evidence:
@@ -38,24 +40,32 @@ def evidence_validation_node(state: AgentState) -> Dict[str, Any]:
         
         # Agar item Google Calendar ka event hai:
         if src_type == "calendar":
-            summary_parts.append(
-                f"[Calendar Event] '{item.get('summary')}' from {item.get('start_time')} to {item.get('end_time')} (Status: {item.get('status')})"
-            )
-            sources_used.append({
+            ref = f"E{len(sources_used) + 1}"
+            source_entry = {
+                "ref": ref,
                 "type": "calendar",
                 "id": str(item.get("id")),
                 "title": str(item.get("summary")),
-            })
+            }
+            summary_parts.append(
+                f"[{ref}] [Calendar Event] '{item.get('summary')}' from {item.get('start_time')} to {item.get('end_time')} (Status: {item.get('status')})"
+            )
+            sources_used.append(source_entry)
+            evidence_refs[ref] = source_entry
         # Agar item Gmail ka email message hai:
         elif src_type == "email":
-            summary_parts.append(
-                f"[Email Message] Subject: '{item.get('subject')}' from {item.get('sender')} on {item.get('date')} (Category: {item.get('category')}): {item.get('snippet')}"
-            )
-            sources_used.append({
+            ref = f"E{len(sources_used) + 1}"
+            source_entry = {
+                "ref": ref,
                 "type": "email",
                 "id": str(item.get("id")),
                 "title": str(item.get("subject")),
-            })
+            }
+            summary_parts.append(
+                f"[{ref}] [Email Message] Subject: '{item.get('subject')}' from {item.get('sender')} on {item.get('date')} (Category: {item.get('category')}): {item.get('snippet')}"
+            )
+            sources_used.append(source_entry)
+            evidence_refs[ref] = source_entry
 
     # ==================== STEP 3: Hallucination Prevention Check ====================
     # Agar calendar aur email dono se 0 evidence mila (matlab DB mein koi data nahi hai):
@@ -66,6 +76,7 @@ def evidence_validation_node(state: AgentState) -> Dict[str, Any]:
             "evidence_valid": False,  # Proof nahi mila -> Invalid!
             "evidence_summary": None,  # Koi summary nahi
             "sources_used": [],
+            "evidence_refs": {},
             "audit_trail": audit_trail,
         }
 
@@ -75,5 +86,6 @@ def evidence_validation_node(state: AgentState) -> Dict[str, Any]:
         "evidence_valid": True,                   # Proof mil gaya -> Valid!
         "evidence_summary": "\n".join(summary_parts), # Saare proofs ko ek string mein jod diya
         "sources_used": sources_used,             # Used sources track kar liye
+        "evidence_refs": evidence_refs,           # E# -> source mapping
         "audit_trail": audit_trail,
     }

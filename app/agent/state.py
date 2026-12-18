@@ -42,6 +42,9 @@ class AgentState(TypedDict):
     # Retrieved evidence ka plain text summary jo LLM ko prompt mein diya jaayega
     evidence_summary: Optional[str]
 
+    # Mapping of evidence reference id (e.g. "E1") -> source metadata dict
+    evidence_refs: Dict[str, Dict[str, str]]
+
     # ------------------ Safety, Policy, and Security Checks ------------------
     # Kya yeh query safe hai aur saare security rules pass kar chuki hai?
     is_safe: bool
@@ -58,6 +61,9 @@ class AgentState(TypedDict):
     
     # Javab formulate karne mein kaun-kaun se calendar events ya emails ka reference liya gaya
     sources_used: List[Dict[str, str]]
+
+    # Sources actually cited by the LLM response (validated [E#] refs)
+    cited_sources: List[Dict[str, str]]
     
     # Har step ka audit log / trail taaki pata chal sake kis agent ne kab kya kiya
     audit_trail: List[str]
@@ -82,10 +88,12 @@ def new_agent_state(
         retrieved_evidence=[],
         evidence_valid=False,
         evidence_summary=None,
+        evidence_refs={},
         is_safe=True,
         safety_violations=[],
         is_injection_attempt=False,
         response_text="",
         sources_used=[],
+        cited_sources=[],
         audit_trail=list(audit_trail or []),
     )

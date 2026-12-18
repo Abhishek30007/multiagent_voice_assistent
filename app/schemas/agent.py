@@ -15,4 +15,5 @@ class AgentQueryResponse(BaseModel):
     is_safe: bool
     evidence_valid: bool
     sources_used: List[Dict[str, str]] = []
+    cited_sources: List[Dict[str, str]] = []
     audit_trail: List[str] = []
