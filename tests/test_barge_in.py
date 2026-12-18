@@ -3,12 +3,10 @@ import pytest
 from httpx import AsyncClient
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.models.user import User
-from app.voice.session.call_session import CallSession
-from app.voice.adapters.deepgram_stt import DeepgramSTTAdapter
-from app.voice.adapters.cartesia_tts import CartesiaTTSAdapter
-from app.voice.adapters.twilio_adapter import TwilioVoiceAdapter
-from app.agent.nodes.response_agent import _format_recent_history
+from app.models import User
+from app.voice.session import CallSession
+from app.voice.adapters import CartesiaTTSAdapter, DeepgramSTTAdapter, TwilioVoiceAdapter
+from app.agent.nodes import _format_recent_history
 
 
 class SlowTTSAdapter(CartesiaTTSAdapter):
@@ -120,9 +118,9 @@ def test_websocket_voice_barge_in_flow(monkeypatch):
     import asyncio
     from fastapi.testclient import TestClient
     from app.main import app
-    from app.api.v1.endpoints import voice as voice_ep
+    from app.routes import voice as voice_ep
     from tests.conftest import test_engine, TestAsyncSessionLocal
-    from app.models.base import Base
+    from app.models import Base
 
     async def _setup():
         async with test_engine.begin() as conn:

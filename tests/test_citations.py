@@ -3,10 +3,10 @@ from unittest.mock import MagicMock, patch
 
 import pytest
 
-from app.agent.nodes.evidence_validator import evidence_validation_node
-from app.agent.nodes import response_agent
+from app.agent import nodes as agent_nodes
+from app.agent.nodes import evidence_validation_node
 from app.agent.state import new_agent_state
-from app.core.config import get_settings
+from app.config import get_settings
 
 
 def _sample_evidence():
@@ -57,14 +57,14 @@ def test_evidence_validator_numbers_lines_and_builds_refs():
 
 def test_valid_citations_stripped_and_filter_sources_used(monkeypatch):
     state = _validated_state()
-    monkeypatch.setattr(response_agent.settings, "GEMINI_API_KEY", "fake-key")
+    monkeypatch.setattr(agent_nodes.settings, "GEMINI_API_KEY", "fake-key")
 
     with patch.object(
-        response_agent,
+        agent_nodes,
         "generate_gemini_voice_response",
         return_value="According to his calendar, Abhishek has 'Team sync' from 10:00 to 10:30 [E1].",
     ):
-        result = response_agent.response_agent_node(state)
+        result = agent_nodes.response_agent_node(state)
 
     assert "[E1]" not in result["response_text"]
     assert result["response_text"] == "According to his calendar, Abhishek has 'Team sync' from 10:00 to 10:30."
@@ -76,14 +76,14 @@ def test_valid_citations_stripped_and_filter_sources_used(monkeypatch):
 
 def test_unknown_citation_id_falls_back_to_deterministic_reply(monkeypatch, caplog):
     state = _validated_state()
-    monkeypatch.setattr(response_agent.settings, "GEMINI_API_KEY", "fake-key")
+    monkeypatch.setattr(agent_nodes.settings, "GEMINI_API_KEY", "fake-key")
 
     with patch.object(
-        response_agent,
+        agent_nodes,
         "generate_gemini_voice_response",
         return_value="According to his calendar, he has a secret meeting [E9].",
     ):
-        result = response_agent.response_agent_node(state)
+        result = agent_nodes.response_agent_node(state)
 
     assert "secret meeting" not in result["response_text"]
     assert "Team sync" in result["response_text"]
@@ -94,14 +94,14 @@ def test_unknown_citation_id_falls_back_to_deterministic_reply(monkeypatch, capl
 
 def test_factual_reply_without_citations_falls_back(monkeypatch):
     state = _validated_state()
-    monkeypatch.setattr(response_agent.settings, "GEMINI_API_KEY", "fake-key")
+    monkeypatch.setattr(agent_nodes.settings, "GEMINI_API_KEY", "fake-key")
 
     with patch.object(
-        response_agent,
+        agent_nodes,
         "generate_gemini_voice_response",
         return_value="Abhishek is free all afternoon tomorrow.",
     ):
-        result = response_agent.response_agent_node(state)
+        result = agent_nodes.response_agent_node(state)
 
     assert "free all afternoon" not in result["response_text"]
     assert "Team sync" in result["response_text"]
@@ -115,14 +115,14 @@ def test_abstention_without_ids_is_accepted(monkeypatch):
         "I don't have verified information about that in Abhishek's schedule or messages. "
         "I can take a message for him."
     )
-    monkeypatch.setattr(response_agent.settings, "GEMINI_API_KEY", "fake-key")
+    monkeypatch.setattr(agent_nodes.settings, "GEMINI_API_KEY", "fake-key")
 
     with patch.object(
-        response_agent,
+        agent_nodes,
         "generate_gemini_voice_response",
         return_value=abstention,
     ):
-        result = response_agent.response_agent_node(state)
+        result = agent_nodes.response_agent_node(state)
 
     assert result["response_text"] == abstention
     assert result["sources_used"] == []
@@ -137,7 +137,7 @@ def test_generate_content_called_with_low_temperature():
     )
 
     with patch("google.genai.Client", return_value=mock_client):
-        reply = response_agent.generate_gemini_voice_response(
+        reply = agent_nodes.generate_gemini_voice_response(
             query="What is on his calendar?",
             evidence_summary="[E1] [Calendar Event] 'Team sync' from 10:00 to 10:30 (Status: confirmed)",
             api_key="fake-key",

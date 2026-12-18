@@ -3,12 +3,9 @@ from httpx import AsyncClient
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select
 
-from app.models.user import User
-from app.models.call_log import CallLog
-from app.voice.adapters.deepgram_stt import DeepgramSTTAdapter
-from app.voice.adapters.cartesia_tts import CartesiaTTSAdapter
-from app.voice.adapters.sip_telephony import LiveKitSIPTelephonyAdapter
-from app.voice.session.call_session import CallSession
+from app.models import CallLog, User
+from app.voice.adapters import CartesiaTTSAdapter, DeepgramSTTAdapter, LiveKitSIPTelephonyAdapter
+from app.voice.session import CallSession
 
 
 @pytest.mark.asyncio

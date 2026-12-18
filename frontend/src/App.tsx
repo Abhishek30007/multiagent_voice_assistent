@@ -1,37 +1,36 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import { PhoneCall } from 'lucide-react';
-import { Sidebar } from './components/Sidebar';
-import { VoiceTesterModal } from './components/VoiceTesterModal';
-import { OverviewPage } from './pages/OverviewPage';
-import { EmailsPage } from './pages/EmailsPage';
-import { CalendarPage } from './pages/CalendarPage';
-import { CallHistoryPage } from './pages/CallHistoryPage';
-import { AgentMonitorPage } from './pages/AgentMonitorPage';
-import { SettingsPage } from './pages/SettingsPage';
-import { api } from './services/api';
-import { AuthStatus, HealthStatus } from './types';
+import { Calendar, Inbox, LayoutGrid, PhoneCall, PhoneIncoming, Settings, Terminal } from 'lucide-react';
+import { api, AuthStatus, HealthStatus } from './api';
+import { CalendarPage, EmailsPage, OverviewPage } from './DeskPages';
+import { AgentMonitorPage, CallHistoryPage, SettingsPage } from './OpsPages';
+import { VoiceModal } from './VoiceModal';
 
-function getInitialTab(): string {
-  const params = new URLSearchParams(window.location.search);
-  const tab = params.get('tab');
-  if (tab && ['overview', 'emails', 'calendar', 'calls', 'monitor', 'settings'].includes(tab)) {
-    return tab;
-  }
-  return 'overview';
-}
+const NAV = [
+  { id: 'overview', label: 'Desk Overview', icon: LayoutGrid },
+  { id: 'calendar', label: 'Calendar', icon: Calendar },
+  { id: 'emails', label: 'Inbox Archive', icon: Inbox },
+  { id: 'calls', label: 'Call Log', icon: PhoneIncoming },
+  { id: 'monitor', label: 'Agent & Runtime', icon: Terminal },
+  { id: 'settings', label: 'Connections', icon: Settings },
+];
+
+const initialTab = () => {
+  const t = new URLSearchParams(window.location.search).get('tab');
+  return t && NAV.some((n) => n.id === t) ? t : 'overview';
+};
 
 export const App: React.FC = () => {
-  const [currentTab, setCurrentTab] = useState<string>(getInitialTab);
-  const [voiceTesterOpen, setVoiceTesterOpen] = useState<boolean>(false);
+  const [tab, setTab] = useState(initialTab);
+  const [modalOpen, setModalOpen] = useState(false);
   const [auth, setAuth] = useState<AuthStatus | null>(null);
   const [health, setHealth] = useState<HealthStatus | null>(null);
   const [apiError, setApiError] = useState<string | null>(null);
 
-  const refreshGlobalStatus = useCallback(async () => {
+  const refresh = useCallback(async () => {
     try {
-      const [authData, healthData] = await Promise.all([api.getAuthStatus(), api.getHealth()]);
-      setAuth(authData);
-      setHealth(healthData);
+      const [a, h] = await Promise.all([api.getAuthStatus(), api.getHealth()]);
+      setAuth(a);
+      setHealth(h);
       setApiError(null);
     } catch (err) {
       setApiError(err instanceof Error ? err.message : 'Backend unreachable');
@@ -39,69 +38,62 @@ export const App: React.FC = () => {
   }, []);
 
   useEffect(() => {
-    void refreshGlobalStatus();
-  }, [refreshGlobalStatus]);
+    void refresh();
+  }, [refresh]);
 
-  const handleNavigate = (tab: string) => {
-    setCurrentTab(tab);
+  const navigate = (next: string) => {
+    setTab(next);
     const url = new URL(window.location.href);
-    url.searchParams.set('tab', tab);
+    url.searchParams.set('tab', next);
     window.history.replaceState({}, '', url.toString());
   };
 
-  const renderContent = () => {
-    switch (currentTab) {
-      case 'overview':
-        return (
-          <OverviewPage
-            auth={auth}
-            onNavigate={handleNavigate}
-            onOpenVoiceTester={() => setVoiceTesterOpen(true)}
-            onRefreshStatus={refreshGlobalStatus}
-          />
-        );
-      case 'emails':
-        return <EmailsPage />;
-      case 'calendar':
-        return <CalendarPage />;
-      case 'calls':
-        return <CallHistoryPage />;
-      case 'monitor':
-        return <AgentMonitorPage health={health} />;
-      case 'settings':
-        return <SettingsPage auth={auth} onRefreshStatus={refreshGlobalStatus} />;
-      default:
-        return (
-          <OverviewPage
-            auth={auth}
-            onNavigate={handleNavigate}
-            onOpenVoiceTester={() => setVoiceTesterOpen(true)}
-            onRefreshStatus={refreshGlobalStatus}
-          />
-        );
-    }
-  };
+  const googleOk = Boolean(auth?.is_connected && !auth?.is_expired);
+  const today = new Date().toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric', year: 'numeric' });
 
-  const todayLabel = new Date().toLocaleDateString(undefined, {
-    weekday: 'short',
-    month: 'short',
-    day: 'numeric',
-    year: 'numeric',
-  });
+  const renderPage = () => {
+    if (tab === 'emails') return <EmailsPage />;
+    if (tab === 'calendar') return <CalendarPage />;
+    if (tab === 'calls') return <CallHistoryPage />;
+    if (tab === 'monitor') return <AgentMonitorPage health={health} />;
+    if (tab === 'settings') return <SettingsPage auth={auth} onRefreshStatus={refresh} />;
+    return <OverviewPage auth={auth} onNavigate={navigate} onOpenVoiceTester={() => setModalOpen(true)} onRefreshStatus={refresh} />;
+  };
 
   return (
     <div className="app-shell">
-      <Sidebar
-        currentTab={currentTab}
-        setCurrentTab={handleNavigate}
-        openVoiceTester={() => setVoiceTesterOpen(true)}
-        auth={auth}
-      />
+      <aside className="rail">
+        <div className="rail-brand">
+          <div className="rail-brand-kicker">Representative Desk</div>
+          <div className="rail-brand-name">Abhishek&apos;s Twin</div>
+        </div>
+        <nav className="rail-nav">
+          {NAV.map(({ id, label, icon: Icon }) => (
+            <button key={id} className={`rail-link ${tab === id ? 'active' : ''}`} onClick={() => navigate(id)}>
+              <Icon size={16} strokeWidth={1.8} />
+              <span>{label}</span>
+            </button>
+          ))}
+        </nav>
+        <div className="rail-footer">
+          <div className="rail-owner">
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 2 }}>
+              <span className="rail-owner-name">{auth?.owner_name || 'Abhishek'}</span>
+              <span className={`status-dot ${googleOk ? 'ok' : 'warn'}`} />
+            </div>
+            <div className="rail-owner-email">{auth?.owner_email || 'loading…'}</div>
+          </div>
+          <button className="btn btn-primary" style={{ width: '100%' }} onClick={() => setModalOpen(true)}>
+            <PhoneCall size={15} />
+            <span>Simulate Call</span>
+          </button>
+        </div>
+      </aside>
 
       <main className="workspace">
         <header className="topbar">
           <div className="topbar-meta">
-            <span className="mono">{todayLabel}</span>
+            <span className="mono">{today}</span>
             <span style={{ color: 'var(--border-strong)' }}>/</span>
             {apiError ? (
               <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6, color: 'var(--crimson)' }}>
@@ -117,38 +109,21 @@ export const App: React.FC = () => {
             {auth && (
               <>
                 <span style={{ color: 'var(--border-strong)' }}>/</span>
-                <span
-                  style={{
-                    color: auth.is_connected && !auth.is_expired ? 'var(--forest)' : 'var(--amber)',
-                    fontWeight: 500,
-                  }}
-                >
-                  {!auth.is_connected
-                    ? 'Google disconnected'
-                    : auth.is_expired
-                    ? 'Google token expired'
-                    : 'Google synced'}
+                <span style={{ color: googleOk ? 'var(--forest)' : 'var(--amber)', fontWeight: 500 }}>
+                  {!auth.is_connected ? 'Google disconnected' : auth.is_expired ? 'Google token expired' : 'Google synced'}
                 </span>
               </>
             )}
           </div>
-
-          <button className="btn btn-secondary" onClick={() => setVoiceTesterOpen(true)}>
+          <button className="btn btn-secondary" onClick={() => setModalOpen(true)}>
             <PhoneCall size={14} />
             <span>Test Voice Call</span>
           </button>
         </header>
-
-        <section className="page-wrap">{renderContent()}</section>
+        <section className="page-wrap">{renderPage()}</section>
       </main>
 
-      <VoiceTesterModal
-        isOpen={voiceTesterOpen}
-        onClose={() => {
-          setVoiceTesterOpen(false);
-          void refreshGlobalStatus();
-        }}
-      />
+      <VoiceModal isOpen={modalOpen} onClose={() => { setModalOpen(false); void refresh(); }} />
     </div>
   );
 };

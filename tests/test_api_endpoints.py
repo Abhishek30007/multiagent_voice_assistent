@@ -3,9 +3,7 @@ import pytest
 from httpx import AsyncClient
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.models.user import User
-from app.models.email import EmailMessage
-from app.models.calendar import CalendarEvent
+from app.models import CalendarEvent, EmailMessage, User
 
 
 @pytest.mark.asyncio

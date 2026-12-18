@@ -5,14 +5,11 @@ from httpx import AsyncClient
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select
 
-from app.models.user import User
-from app.models.email import EmailMessage
-from app.models.calendar import CalendarEvent
+from app.models import CalendarEvent, EmailMessage, User
 from app.agent.graph import personal_ai_graph
-from app.voice.session.call_session import CallSession
-from app.voice.adapters.deepgram_stt import DeepgramSTTAdapter
-from app.voice.adapters.cartesia_tts import CartesiaTTSAdapter
-from app.core.telemetry import metrics_collector
+from app.voice.session import CallSession
+from app.voice.adapters import CartesiaTTSAdapter, DeepgramSTTAdapter
+from app.telemetry import metrics_collector
 
 
 # 1. Incoming call test

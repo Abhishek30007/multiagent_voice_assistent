@@ -3,9 +3,8 @@ import pytest
 from httpx import AsyncClient
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.models.user import User
-from app.models.sync_state import SyncState
-from app.services.ingestion.sync_manager import SyncManager
+from app.models import SyncState, User
+from app.services.sync import SyncManager
 
 
 @pytest.mark.asyncio
@@ -33,7 +32,7 @@ async def test_get_sync_status(db_session: AsyncSession, test_owner: User):
 
 @pytest.mark.asyncio
 async def test_sync_trigger_api(client: AsyncClient, test_owner: User):
-    with patch("app.api.v1.endpoints.sync._run_background_sync_all") as mock_sync:
+    with patch("app.routes.core._run_background_sync_all") as mock_sync:
         res = await client.post("/api/v1/sync/all")
         assert res.status_code == 200
         data = res.json()

@@ -1,7 +1,7 @@
 import base64
 import datetime
 import pytest
-from app.services.google.gmail_service import GmailClient
+from app.services.google_api import GmailClient
 
 
 def test_categorize_email():

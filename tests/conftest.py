@@ -6,10 +6,9 @@ from httpx import AsyncClient, ASGITransport
 from sqlalchemy.ext.asyncio import create_async_engine, AsyncSession, async_sessionmaker
 
 from app.main import app
-from app.core.database import get_db
-from app.models.base import Base
-from app.models.user import User
-from app.core.config import get_settings
+from app.db import get_db
+from app.models import Base, User
+from app.config import get_settings
 
 settings = get_settings()
 

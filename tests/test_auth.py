@@ -4,10 +4,9 @@ from httpx import AsyncClient
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select
 
-from app.models.user import User
-from app.models.token import OAuthToken
-from app.core.security import encrypt_token, decrypt_token
-from app.services.google.oauth import GoogleOAuthManager
+from app.models import OAuthToken, User
+from app.config import decrypt_token, encrypt_token
+from app.services.google_oauth import GoogleOAuthManager
 
 
 @pytest.mark.asyncio

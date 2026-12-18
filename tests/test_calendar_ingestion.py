@@ -1,7 +1,7 @@
 import json
 import datetime
 import pytest
-from app.services.google.calendar_service import CalendarClient
+from app.services.google_api import CalendarClient
 
 
 def test_parse_timed_calendar_event():

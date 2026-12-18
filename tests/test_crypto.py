@@ -1,5 +1,5 @@
 import pytest
-from app.core.security import encrypt_token, decrypt_token
+from app.config import encrypt_token, decrypt_token
 
 
 def test_token_encryption_and_decryption():

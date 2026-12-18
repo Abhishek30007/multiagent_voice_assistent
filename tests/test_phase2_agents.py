@@ -3,12 +3,9 @@ import pytest
 from httpx import AsyncClient
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.models.user import User
-from app.models.email import EmailMessage
-from app.models.calendar import CalendarEvent
+from app.models import CalendarEvent, EmailMessage, User
 from app.agent.graph import personal_ai_graph
-from app.agent.nodes.supervisor import supervisor_node
-from app.agent.nodes.safety_agent import safety_agent_node
+from app.agent.nodes import safety_agent_node, supervisor_node
 
 
 def test_supervisor_prompt_injection_detection():

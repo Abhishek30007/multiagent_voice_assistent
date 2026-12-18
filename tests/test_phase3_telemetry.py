@@ -1,6 +1,6 @@
 import pytest
 from httpx import AsyncClient
-from app.core.telemetry import metrics_collector, trace_span
+from app.telemetry import metrics_collector, trace_span
 
 
 def test_metrics_collector():

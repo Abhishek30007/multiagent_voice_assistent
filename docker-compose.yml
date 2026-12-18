@@ -79,7 +79,7 @@ services:
       dockerfile: Dockerfile
     container_name: personal_ai_twin_celery_worker
     restart: always
-    command: celery -A app.workers.celery_app.celery_app worker --loglevel=info --concurrency=2
+    command: celery -A app.workers.celery_app worker --loglevel=info --concurrency=2
     environment:
       - DATABASE_URL=postgresql+asyncpg://postgres:postgres@db:5432/personal_ai_twin
       - DATABASE_SYNC_URL=postgresql+psycopg2://postgres:postgres@db:5432/personal_ai_twin
@@ -102,7 +102,7 @@ services:
       dockerfile: Dockerfile
     container_name: personal_ai_twin_celery_beat
     restart: always
-    command: celery -A app.workers.celery_app.celery_app beat --loglevel=info
+    command: celery -A app.workers.celery_app beat --loglevel=info
     environment:
       - REDIS_URL=redis://redis:6379/0
     depends_on:
