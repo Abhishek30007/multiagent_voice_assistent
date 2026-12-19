@@ -151,15 +151,23 @@ def parse_time_window_from_query(query: str) -> Tuple[Optional[datetime.datetime
     elif "today" in q:
         has_date = True
 
-    match = re.search(r"\b(\d{1,2})(?::(\d{2}))?\s*(am|pm)?\b", q)
+    # Sirf "at 4", "16:30", ya "4 pm" jaise explicit time match karo ("2 days" nahi)
+    match = (
+        re.search(r"\bat\s+(\d{1,2})(?::(\d{2}))?\s*(am|pm)?\b", q)
+        or re.search(r"\b(\d{1,2}):(\d{2})\s*(am|pm)?\b", q)
+        or re.search(r"\b(\d{1,2})()\s*(am|pm)\b", q)
+    )
     if match:
         hour, minute, mer = int(match.group(1)), int(match.group(2) or 0), match.group(3)
-        if mer == "pm" and hour < 12:
+        if mer and not (1 <= hour <= 12):
+            hour = -1
+        elif mer == "pm" and hour < 12:
             hour += 12
         elif mer == "am" and hour == 12:
             hour = 0
-        target_dt = datetime.datetime(target_date.year, target_date.month, target_date.day, hour, minute, tzinfo=datetime.timezone.utc)
-        return target_dt - datetime.timedelta(hours=1), target_dt + datetime.timedelta(hours=2)
+        if 0 <= hour <= 23 and 0 <= minute <= 59:
+            target_dt = datetime.datetime(target_date.year, target_date.month, target_date.day, hour, minute, tzinfo=datetime.timezone.utc)
+            return target_dt - datetime.timedelta(hours=1), target_dt + datetime.timedelta(hours=2)
 
     if has_date:
         start = datetime.datetime(target_date.year, target_date.month, target_date.day, 0, 0, 0, tzinfo=datetime.timezone.utc)
