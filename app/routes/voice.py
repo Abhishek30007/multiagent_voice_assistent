@@ -3,6 +3,7 @@ import json
 import uuid
 from typing import Any, Dict, Optional
 
+import anyio
 from fastapi import APIRouter, Depends, Query, Request, WebSocket, WebSocketDisconnect
 from fastapi.responses import Response
 from pydantic import BaseModel
@@ -142,7 +143,11 @@ async def voice_stream_websocket(websocket: WebSocket, call_id: str):
     try:
         await websocket.send_json({"type": "ready", "call_id": call_id, "interruption_count": session.interruption_count})
         while True:
-            data = json.loads(await websocket.receive_text())
+            try:
+                data = json.loads(await websocket.receive_text())
+            except json.JSONDecodeError:
+                await websocket.send_json({"type": "error", "message": "Invalid JSON message."})
+                continue
             kind = data.get("type")
 
             if kind == "barge_in":
@@ -165,6 +170,9 @@ async def voice_stream_websocket(websocket: WebSocket, call_id: str):
                 break
     except WebSocketDisconnect:
         _cancel(active_task)
+        # Disconnect hone par session leak na ho aur CallLog DB mein save ho
+        with anyio.CancelScope(shield=True):
+            await _end_and_save(call_id)
         logger.info(f"[{call_id}] Voice WebSocket disconnected.")
 
 
@@ -208,7 +216,11 @@ async def twilio_media_stream(websocket: WebSocket):
     call_sid, stream_sid, session = "tw_stream", "", None
     try:
         while True:
-            ev = json.loads(await websocket.receive_text())
+            try:
+                ev = json.loads(await websocket.receive_text())
+            except json.JSONDecodeError:
+                logger.warning(f"[{call_sid}] Ignoring malformed Twilio Media Stream JSON frame.")
+                continue
             kind = ev.get("event")
             if kind == "start":
                 meta = ev.get("start", {})
@@ -223,4 +235,7 @@ async def twilio_media_stream(websocket: WebSocket):
                 await _end_and_save(call_sid)
                 break
     except WebSocketDisconnect:
+        if session is not None:
+            with anyio.CancelScope(shield=True):
+                await _end_and_save(call_sid)
         logger.info(f"[{call_sid}] Twilio Media Stream disconnected.")
