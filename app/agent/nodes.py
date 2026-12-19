@@ -12,6 +12,7 @@ from app.db import AsyncSessionLocal
 settings = get_settings()
 
 GREETINGS = ("hello", "hi", "hey", "who are you", "what can you do", "help")
+GREETING_PATTERN = re.compile(r"^(?:" + "|".join(re.escape(g) for g in GREETINGS) + r")\b")
 ABSTENTION_PHRASE = "i don't have verified information"
 CITATION_PATTERN = re.compile(r"\[(E\d+)\]")
 
@@ -57,7 +58,8 @@ CALENDAR_STOP_WORDS = GMAIL_STOP_WORDS | {
 
 
 def _is_greeting(query_lower: str) -> bool:
-    return any(query_lower.startswith(g) or query_lower == g for g in GREETINGS)
+    # Word boundary match taaki "his", "high", "helping" greeting na bane
+    return bool(GREETING_PATTERN.match(query_lower.strip()))
 
 
 # 1. Supervisor: attack detection + routing decision
