@@ -227,7 +227,7 @@ export const VoiceModal: React.FC<{ isOpen: boolean; onClose: () => void }> = ({
 
         <div className="chat-scroll">
           {messages.map((m, i) => (
-            <div key={i} className={`msg-bubble ${m.sender}`} style={m.interrupted ? { borderColor: '#ebd09e', background: 'var(--amber-soft)' } : undefined}>
+            <div key={i} className={`msg-bubble ${m.sender}`} style={m.interrupted ? { borderColor: 'var(--amber-border)', background: 'var(--amber-soft)' } : undefined}>
               <div>{m.text}</div>
               {m.sender === 'assistant' && (m.latencyMs !== undefined || m.sources?.length || m.auditTrail?.length) && (
                 <div style={{ marginTop: 8, paddingTop: 6, borderTop: '1px solid var(--border-hairline)', fontSize: 11.5 }}>
@@ -254,11 +254,11 @@ export const VoiceModal: React.FC<{ isOpen: boolean; onClose: () => void }> = ({
 
         <div style={{ padding: '10px 16px 0', borderTop: '1px solid var(--border-hairline)', display: 'flex', gap: 6, flexWrap: 'wrap' }}>
           {SAMPLES.map((s) => (
-            <button key={s} type="button" className="tag" style={{ cursor: 'pointer' }} onClick={() => void send(s)}>{s}</button>
+            <button key={s} type="button" className="tag" onClick={() => void send(s)}>{s}</button>
           ))}
         </div>
 
-        <form onSubmit={(e) => { e.preventDefault(); void send(input); }} style={{ padding: '12px 16px 16px', display: 'flex', gap: 8 }}>
+        <form className="call-form" onSubmit={(e) => { e.preventDefault(); void send(input); }} style={{ padding: '12px 16px 16px', display: 'flex', gap: 8 }}>
           <input type="text" className="input" style={{ flex: 1, height: 38 }} placeholder={loading || speaking ? 'Type to interrupt mid-turn…' : 'Ask as a caller…'} value={input} onChange={(e) => setInput(e.target.value)} />
           {hasMic && (
             <button type="button" className={`btn ${listening ? 'btn-danger' : 'btn-secondary'}`} onClick={toggleMic}>

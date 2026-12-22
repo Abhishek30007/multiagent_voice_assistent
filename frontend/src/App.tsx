@@ -64,7 +64,7 @@ export const App: React.FC = () => {
     <div className="app-shell">
       <aside className="rail">
         <div className="rail-brand">
-          <div className="rail-brand-kicker">Representative Desk</div>
+          <div className="rail-brand-kicker">Representative desk</div>
           <div className="rail-brand-name">Abhishek&apos;s Twin</div>
         </div>
         <nav className="rail-nav">
@@ -83,7 +83,7 @@ export const App: React.FC = () => {
             </div>
             <div className="rail-owner-email">{auth?.owner_email || 'loading…'}</div>
           </div>
-          <button className="btn btn-primary" style={{ width: '100%' }} onClick={() => setModalOpen(true)}>
+          <button className="btn btn-call" style={{ width: '100%' }} onClick={() => setModalOpen(true)}>
             <PhoneCall size={15} />
             <span>Simulate Call</span>
           </button>
