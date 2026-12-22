@@ -54,6 +54,9 @@ venv.bak/
 *.swo
 *~
 
+# Password for the public demo link
+.tunnel/
+
 # Database
 *.sqlite3
 *.db

@@ -3,6 +3,7 @@
 .env.*
 !.env.example
 *.db
+.tunnel
 *.sqlite3
 
 # Build/dev clutter
