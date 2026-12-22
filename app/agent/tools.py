@@ -1,10 +1,11 @@
 import datetime
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Optional, Tuple
 
 from sqlalchemy import and_, asc, desc, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.models import CalendarEvent, EmailMessage
+from app.config import get_settings
+from app.models import CalendarEvent, EmailMessage, SyncState
 
 
 async def search_gmail_records(
@@ -48,13 +49,32 @@ async def search_gmail_records(
     ]
 
 
+async def calendar_coverage(session: AsyncSession, user_id: int) -> Optional[Tuple[datetime.datetime, datetime.datetime]]:
+    """Dates the synced calendar is complete for, or None if it never synced.
+
+    Later syncs only fetch changes, so the range stays the one from the first sync.
+    """
+    stmt = select(SyncState).where(SyncState.user_id == user_id, SyncState.service_name == "calendar")
+    state = (await session.execute(stmt)).scalars().first()
+    if not state or not state.last_sync_completed_at:
+        return None
+    first_sync = state.created_at
+    if first_sync.tzinfo is None:
+        first_sync = first_sync.replace(tzinfo=datetime.timezone.utc)
+    settings = get_settings()
+    return (
+        first_sync - datetime.timedelta(days=settings.CALENDAR_SYNC_DAYS_PAST),
+        first_sync + datetime.timedelta(days=settings.CALENDAR_SYNC_DAYS_FUTURE),
+    )
+
+
 async def search_calendar_records(
     session: AsyncSession,
     user_id: int,
     start_time: Optional[datetime.datetime] = None,
     end_time: Optional[datetime.datetime] = None,
     query_terms: Optional[List[str]] = None,
-    limit: int = 10,
+    limit: Optional[int] = 10,
 ) -> List[Dict[str, Any]]:
     stmt = select(CalendarEvent).where(
         and_(CalendarEvent.user_id == user_id, CalendarEvent.status != "cancelled")

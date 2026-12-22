@@ -1,6 +1,13 @@
 import datetime
 
-from app.agent.nodes import parse_time_window_from_query
+from app.agent import nodes
+from app.agent.nodes import OWNER_TZ
+
+
+def parse_time_window_from_query(query):
+    """Windows come back in UTC; view them in the owner's timezone, which is what callers mean."""
+    start, end = nodes.parse_time_window_from_query(query)
+    return start.astimezone(OWNER_TZ), end.astimezone(OWNER_TZ)
 
 
 def test_bare_numbers_are_not_treated_as_clock_hours():
@@ -11,14 +18,14 @@ def test_bare_numbers_are_not_treated_as_clock_hours():
 
 def test_duration_with_tomorrow_uses_full_day_window():
     start, end = parse_time_window_from_query("Does he have a 15 minute sync tomorrow?")
-    tomorrow = datetime.datetime.now(datetime.timezone.utc).date() + datetime.timedelta(days=1)
+    tomorrow = datetime.datetime.now(OWNER_TZ).date() + datetime.timedelta(days=1)
     assert start.date() == tomorrow
     assert (start.hour, start.minute) == (0, 0)
     assert (end.hour, end.minute) == (23, 59)
 
 
 def test_explicit_time_formats_still_work():
-    tomorrow = datetime.datetime.now(datetime.timezone.utc).date() + datetime.timedelta(days=1)
+    tomorrow = datetime.datetime.now(OWNER_TZ).date() + datetime.timedelta(days=1)
 
     s1, e1 = parse_time_window_from_query("Is he free tomorrow at 4 pm?")
     assert (s1.date(), s1.hour, e1.hour) == (tomorrow, 15, 18)

@@ -5,7 +5,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models import CalendarEvent, EmailMessage, User
 from app.agent.graph import personal_ai_graph
-from app.agent.nodes import safety_agent_node, supervisor_node
+from app.agent.nodes import OWNER_TZ, safety_agent_node, supervisor_node
 
 
 def test_supervisor_prompt_injection_detection():
@@ -69,8 +69,8 @@ async def test_agent_graph_greeting(db_session: AsyncSession, test_owner: User):
 
 @pytest.mark.asyncio
 async def test_agent_graph_grounded_availability(db_session: AsyncSession, test_owner: User):
-    now = datetime.datetime.now(datetime.timezone.utc)
-    tomorrow = (now + datetime.timedelta(days=1)).replace(hour=16, minute=0, second=0, microsecond=0)
+    now = datetime.datetime.now(OWNER_TZ)
+    tomorrow = (now + datetime.timedelta(days=1)).replace(hour=16, minute=0, second=0, microsecond=0).astimezone(datetime.timezone.utc)
     event = CalendarEvent(
         user_id=test_owner.id,
         event_id="evt_assessment_123",
