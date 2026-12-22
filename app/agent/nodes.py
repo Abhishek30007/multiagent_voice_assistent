@@ -7,7 +7,8 @@ import dateutil.tz
 from langchain_core.runnables import RunnableConfig
 
 from app.agent.state import AgentState
-from app.agent.tools import search_calendar_records, search_gmail_records
+from app.agent.tools import calendar_coverage, search_calendar_records, search_gmail_records
+from app.agent.when import AskedTime, UnclearDate, find_asked_time
 from app.config import get_settings, logger
 from app.db import AsyncSessionLocal
 
@@ -157,60 +158,70 @@ def _format_local(iso: str) -> str:
     return _to_local(iso).strftime("%A, %B %d, %Y %I:%M %p")
 
 
+def _all_day_dates(item: Dict[str, Any]) -> Tuple[datetime.date, datetime.date]:
+    # All-day events are stored as UTC dates; Google's end date is exclusive
+    first = dateutil.parser.isoparse(item["start_time"]).date()
+    return first, max(first, dateutil.parser.isoparse(item["end_time"]).date() - datetime.timedelta(days=1))
+
+
 def _format_event_when(item: Dict[str, Any]) -> str:
     start, end = item["start_time"], item["end_time"]
     if item.get("is_all_day"):
-        # All-day events are stored as UTC dates; Google's end date is exclusive
-        first = dateutil.parser.isoparse(start).date()
-        last = max(first, dateutil.parser.isoparse(end).date() - datetime.timedelta(days=1))
+        first, last = _all_day_dates(item)
         text = f"all day on {first.strftime('%A, %B %d, %Y')}"
         return text if last == first else f"{text} through {last.strftime('%A, %B %d, %Y')}"
     return f"from {_format_local(start)} to {_format_local(end)}"
 
 
-# 3. Calendar Agent: owner ke local time ko UTC window mein badal kar events nikalta hai
-def parse_time_window_from_query(query: str) -> Tuple[Optional[datetime.datetime], Optional[datetime.datetime]]:
-    now = _now_local()
-    q = query.lower()
-    target_date = now.date()
-    has_date = False
+def _event_span(item: Dict[str, Any]) -> Tuple[datetime.datetime, datetime.datetime]:
+    """Event's real start and end in the owner's timezone."""
+    if item.get("is_all_day"):
+        first, last = _all_day_dates(item)
+        midnight = datetime.time(tzinfo=OWNER_TZ)
+        return datetime.datetime.combine(first, midnight), datetime.datetime.combine(last + datetime.timedelta(days=1), midnight)
+    return _to_local(item["start_time"]), _to_local(item["end_time"])
 
-    if "tomorrow" in q:
-        target_date += datetime.timedelta(days=1)
-        has_date = True
-    elif "yesterday" in q:
-        target_date -= datetime.timedelta(days=1)
-        has_date = True
-    elif "today" in q:
-        has_date = True
 
-    # Sirf "at 4", "16:30", ya "4 pm" jaise explicit time match karo ("2 days" nahi)
-    match = (
-        re.search(r"\bat\s+(\d{1,2})(?::(\d{2}))?\s*(am|pm)?\b", q)
-        or re.search(r"\b(\d{1,2}):(\d{2})\s*(am|pm)?\b", q)
-        or re.search(r"\b(\d{1,2})()\s*(am|pm)\b", q)
-    )
-    if match:
-        hour, minute, mer = int(match.group(1)), int(match.group(2) or 0), match.group(3)
-        if mer and not (1 <= hour <= 12):
-            hour = -1
-        elif mer == "pm" and hour < 12:
-            hour += 12
-        elif mer == "am" and hour == 12:
-            hour = 0
-        elif not mer and 1 <= hour <= 7:
-            hour += 12  # "at 3" on a call means 3 PM, not 3 AM
-        if 0 <= hour <= 23 and 0 <= minute <= 59:
-            target_dt = datetime.datetime(target_date.year, target_date.month, target_date.day, hour, minute, tzinfo=OWNER_TZ).astimezone(datetime.timezone.utc)
-            return target_dt - datetime.timedelta(hours=1), target_dt + datetime.timedelta(hours=2)
+# 3. Calendar Agent: caller ke bataye din/time ke events nikalta hai aur free/busy check karta hai
+SCHEDULE_QUESTION = re.compile(
+    r"\b(free|busy|available|unavailable|availability|schedule[ds]?|calendar|meet(ing)?s?|appointments?|events?|plans?|"
+    r"interviews?|slots?|calls?|talk|speak|happening|doing|have|booked|open)\b|^(and|what about|how about)\b"
+)
 
-    if has_date:
-        start = datetime.datetime(target_date.year, target_date.month, target_date.day, 0, 0, 0, tzinfo=OWNER_TZ)
-        end = start.replace(hour=23, minute=59, second=59)
-        return start.astimezone(datetime.timezone.utc), end.astimezone(datetime.timezone.utc)
 
-    now_utc = now.astimezone(datetime.timezone.utc)
-    return now_utc, now_utc + datetime.timedelta(days=90)
+def _search_window(asked: Optional[AskedTime]) -> Tuple[datetime.datetime, datetime.datetime]:
+    if asked is None:
+        start = _now_local()
+        end = start + datetime.timedelta(days=90)
+    elif asked.kind == "days":
+        start, end = asked.start, asked.end - datetime.timedelta(seconds=1)
+    else:  # look a little around the asked time, so nearby events can be mentioned
+        start = asked.start - datetime.timedelta(hours=1)
+        end = max(asked.end, asked.start + datetime.timedelta(hours=2))
+    return start.astimezone(datetime.timezone.utc), end.astimezone(datetime.timezone.utc)
+
+
+def parse_time_window_from_query(query: str) -> Tuple[datetime.datetime, datetime.datetime]:
+    return _search_window(find_asked_time(query, _now_local()))
+
+
+def _calendar_check(asked: AskedTime, events: List[Dict[str, Any]], coverage) -> Dict[str, Any]:
+    """Free/busy worked out from the synced calendar itself, so the LLM never has to guess it."""
+    asked_text = asked.text
+    during = [e for e in events if _event_span(e)[0] < asked.end and _event_span(e)[1] > asked.start]
+    listed = "; ".join(f"'{e.get('summary')}' {_format_event_when(e)}" for e in during)
+    covered = coverage is not None and coverage[0] <= asked.start and asked.end <= coverage[1]
+    if not during and not covered:
+        return {"status": "not_covered", "asked": asked_text}
+    if not during:
+        result = f"Nothing is on his calendar on {asked_text}, so he appears to be free then."
+    elif asked.kind == "moment":
+        result = f"On {asked_text} his calendar has {listed}, so he is likely busy then."
+    else:
+        result = f"On {asked_text} his calendar has {listed}."
+        if covered:
+            result += " Nothing else is on it for that period."
+    return {"status": "busy" if during else "free", "asked": asked_text, "result": result}
 
 
 async def calendar_agent_node(state: AgentState, config: RunnableConfig) -> Dict[str, Any]:
@@ -220,13 +231,29 @@ async def calendar_agent_node(state: AgentState, config: RunnableConfig) -> Dict
     cfg = config.get("configurable", {})
     session, user_id = cfg.get("db_session"), cfg.get("user_id", 1)
 
-    start_w, end_w = parse_time_window_from_query(query)
+    earlier = [m.get("content") or "" for m in state.get("chat_history") or [] if m.get("role") == "user"]
+    if earlier and earlier[-1].strip() == query.strip():
+        earlier = earlier[:-1]
+    try:
+        asked = find_asked_time(query, _now_local(), earlier)
+    except UnclearDate as e:
+        audit_trail.append(f"Calendar Agent: The caller's date does not exist ({e}).")
+        return {"retrieved_evidence": evidence, "calendar_check": {"status": "unclear_date"}, "audit_trail": audit_trail}
+    start_w, end_w = _search_window(asked)
+    check: Optional[Dict[str, Any]] = None
     terms = [w for w in re.findall(r"\b[a-zA-Z0-9_-]{3,}\b", query.lower()) if w not in CALENDAR_STOP_WORDS]
 
     async def _fetch(s):
-        # Specific day/time: saare events chahiye, keyword filter se busy slot chhup sakta hai
-        if end_w - start_w <= datetime.timedelta(days=1):
-            return await search_calendar_records(s, user_id, start_w, end_w, None, limit=20)
+        nonlocal check
+        if asked:
+            # Specific day/time: saare events chahiye, keyword filter se busy slot chhup sakta hai.
+            # All-day events UTC dates par store hain, isliye thoda wide search karke local time se filter karte hain.
+            margin = datetime.timedelta(hours=14)
+            recs = await search_calendar_records(s, user_id, start_w - margin, end_w + margin, None, limit=None)
+            recs = [r for r in recs if _event_span(r)[0] < end_w and _event_span(r)[1] > start_w]
+            if SCHEDULE_QUESTION.search(query.lower()):
+                check = _calendar_check(asked, recs, await calendar_coverage(s, user_id))
+            return recs
         recs = await search_calendar_records(s, user_id, start_w, end_w, terms or None, limit=5)
         # Keyword miss ho toh poori window ke events le lo (availability check ke liye)
         if not recs and terms:
@@ -241,11 +268,15 @@ async def calendar_agent_node(state: AgentState, config: RunnableConfig) -> Dict
                 records = await _fetch(fallback)
         evidence.extend(records)
         audit_trail.append(f"Calendar Agent: Retrieved {len(records)} relevant calendar event(s).")
+        if asked:
+            audit_trail.append(f"Calendar Agent: Asked about {asked.text}; check={check['status'] if check else 'not an availability question'}.")
+        if check and check.get("result"):
+            evidence.append({"source_type": "calendar_check", **check})
     except Exception as e:
         logger.error(f"Calendar Agent retrieval error: {e}")
         audit_trail.append(f"Calendar Agent encountered error: {e}")
 
-    return {"retrieved_evidence": evidence, "audit_trail": audit_trail}
+    return {"retrieved_evidence": evidence, "calendar_check": check, "audit_trail": audit_trail}
 
 
 # 4. Evidence Validator: anti-hallucination guardrail + [E1]/[E2] numbering
@@ -270,12 +301,15 @@ def evidence_validation_node(state: AgentState) -> Dict[str, Any]:
 
     for item in evidence:
         src_type = item.get("source_type")
-        if src_type not in ("calendar", "email"):
+        if src_type not in ("calendar", "calendar_check", "email"):
             continue
         ref = f"E{len(sources_used) + 1}"
         if src_type == "calendar":
             entry = {"ref": ref, "type": "calendar", "id": str(item.get("id")), "title": str(item.get("summary"))}
             summary_parts.append(f"[{ref}] [Calendar Event] '{item.get('summary')}' {_format_event_when(item)} (Status: {item.get('status')})")
+        elif src_type == "calendar_check":
+            entry = {"ref": ref, "type": "calendar", "id": "calendar_check", "title": f"Calendar check: {item['asked']}"}
+            summary_parts.append(f"[{ref}] [Calendar Check] {item['result']}")
         else:
             entry = {"ref": ref, "type": "email", "id": str(item.get("id")), "title": str(item.get("subject"))}
             summary_parts.append(f"[{ref}] [Email Message] Subject: '{item.get('subject')}' from {item.get('sender')} on {_format_local(item['date'])} (Category: {item.get('category')}): {item.get('snippet')}")
@@ -367,7 +401,7 @@ def generate_gemini_voice_response(
 He is currently unavailable.
 Current date and time: {now_local.strftime('%A, %B %d, %Y %I:%M %p')} ({settings.OWNER_TIMEZONE}). All times below, and times the caller says, are in this timezone.
 Use this to resolve words like "today", "tomorrow" and "next".
-For availability questions: an event in the evidence that overlaps the asked time means he is likely busy then; say what the event is and when. Events near but not overlapping the asked time do not make him busy at that time.
+For availability questions: if there is a [Calendar Check] line, it was worked out from his whole calendar for the exact time asked. Follow it, never contradict it, and say the day and time it is about. You may also mention a nearby event.
 Your role: Answer the caller politely, naturally, and concisely (1-2 short spoken sentences), mentioning the source naturally (e.g., "According to his calendar..." or "In an email from ...").
 If a previous Assistant line ends with [interrupted], the caller cut you off mid-sentence: do not repeat the cut-off reply; respond directly to their new question using the prior context.
 
@@ -434,7 +468,16 @@ def response_agent_node(state: AgentState) -> Dict[str, Any]:
         audit_trail.append("Response Agent: Delivering standard AI introduction greeting.")
         return {"response_text": "Hello, I'm Abhishek's AI assistant. He is currently unavailable. How may I help you today?", "cited_sources": [], "audit_trail": audit_trail}
 
-    # Case 3: Grounded abstention (DB mein koi evidence nahi mila)
+    # Case 3a: Date samajh nahi aayi, ya synced calendar us date tak nahi jaata
+    check = state.get("calendar_check") or {}
+    if check.get("status") == "unclear_date":
+        audit_trail.append("Response Agent: Asking the caller to repeat the date.")
+        return {"response_text": "Sorry, I couldn't find that date on the calendar. Could you tell me the day and month again?", "cited_sources": [], "audit_trail": audit_trail}
+    if check.get("status") == "not_covered":
+        audit_trail.append("Response Agent: Asked time is outside the synced calendar.")
+        return {"response_text": f"I can't see Abhishek's calendar for {check['asked']}, so I can't say if he's free. I can take a message for him.", "cited_sources": [], "audit_trail": audit_trail}
+
+    # Case 3b: Grounded abstention (DB mein koi evidence nahi mila)
     if not evidence_valid or not evidence_summary:
         audit_trail.append("Response Agent: Abstaining due to lack of verified personal evidence.")
         return {"response_text": "I don't have verified information about that in Abhishek's schedule or messages. I can take a message for him.", "cited_sources": [], "audit_trail": audit_trail}
@@ -455,13 +498,15 @@ def response_agent_node(state: AgentState) -> Dict[str, Any]:
     cal = [e for e in state.get("retrieved_evidence", []) if e.get("source_type") == "calendar"]
     mail = [e for e in state.get("retrieved_evidence", []) if e.get("source_type") == "email"]
 
-    if any(kw in q for kw in ("available", "free", "busy", "schedule", "tomorrow", "assessment scheduled")):
+    if check.get("result"):
+        text = f"I checked his calendar. {check['result']}"
+    elif any(kw in q for kw in ("available", "free", "busy", "schedule", "tomorrow", "assessment scheduled")):
         if cal:
             text = f"I checked his schedule. Abhishek has '{cal[0].get('summary', 'an event')}' scheduled around that time, so he may be unavailable."
         elif mail:
             text = f"According to his emails regarding '{mail[0].get('subject')}', there is a scheduled assessment."
         else:
-            text = "According to his calendar, Abhishek appears to be free during that time."
+            text = "I don't have verified information about that in Abhishek's schedule or messages. I can take a message for him."
     elif cal:
         text = f"According to his calendar, Abhishek has '{cal[0].get('summary', 'an event')}' scheduled."
     elif mail:

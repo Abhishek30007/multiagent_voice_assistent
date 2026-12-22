@@ -56,7 +56,7 @@ async def test_extra_words_do_not_hide_the_meeting(dec_23):
 
 async def test_10pm_event_is_worded_in_local_time(dec_23):
     res = await dec_23("Is Abhishek free tomorrow at 10 PM?")
-    assert [s["title"] for s in res["sources_used"]] == ["Evening class"]
+    assert [s["title"] for s in res["sources_used"] if s["id"] != "calendar_check"] == ["Evening class"]
     assert "10:00 PM" in res["evidence_summary"]
 
 

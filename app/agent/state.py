@@ -14,6 +14,7 @@ class AgentState(TypedDict):
     needs_gmail: bool
 
     retrieved_evidence: List[Dict[str, Any]]
+    calendar_check: Optional[Dict[str, Any]]  # free/busy result for the asked time
     evidence_valid: bool
     evidence_summary: Optional[str]
     evidence_refs: Dict[str, Dict[str, str]]  # {"E1": source_dict}
@@ -44,6 +45,7 @@ def new_agent_state(
         needs_calendar=False,
         needs_gmail=False,
         retrieved_evidence=[],
+        calendar_check=None,
         evidence_valid=False,
         evidence_summary=None,
         evidence_refs={},
