@@ -223,7 +223,7 @@ docker-compose up --build
 - Dashboard: [http://localhost:3000](http://localhost:3000)
 - Backend Swagger API Docs: [http://localhost:8000/docs](http://localhost:8000/docs)
 
-The ports are open to this PC only. The Docker database starts empty: connect Google once from **Settings** at `http://localhost:3000`, on this PC.
+The ports are open to this PC only. The Docker database starts empty: connect Google once with **Reconnect Google** at `http://localhost:3000`, on this PC.
 
 ### Option C: Public demo link (Cloudflare Tunnel)
 
