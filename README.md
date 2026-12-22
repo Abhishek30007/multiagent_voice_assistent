@@ -223,6 +223,24 @@ docker-compose up --build
 - Dashboard: [http://localhost:3000](http://localhost:3000)
 - Backend Swagger API Docs: [http://localhost:8000/docs](http://localhost:8000/docs)
 
+The ports are open to this PC only. The Docker database starts empty: connect Google once from **Settings** at `http://localhost:3000`, on this PC.
+
+### Option C: Public demo link (Cloudflare Tunnel)
+
+With Docker Desktop running, in PowerShell:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File scripts\share_demo.ps1
+```
+
+This starts the stack and prints an `https://….trycloudflare.com` link, a user name and a password. Both the link and the password change every time. It checks that the link refuses visitors without the password before showing it. Cloudflare can currently take up to about 20 minutes to publish a new link ([cloudflared #1835](https://github.com/cloudflare/cloudflared/issues/1835)), so start it well before a demo. Close the link with:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File scripts\share_demo.ps1 -Stop
+```
+
+Anyone with the password sees everything the dashboard shows, including synced email and calendar data. Google sign-in works only from `http://localhost:3000` on this PC, not through the public link.
+
 ---
 
 ## 5. Running the Complete Test Suite
