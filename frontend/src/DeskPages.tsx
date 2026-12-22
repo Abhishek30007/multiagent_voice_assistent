@@ -121,9 +121,9 @@ export const OverviewPage: React.FC<{
                 {loading ? 'Loading schedule…' : 'No upcoming events found in the local cache.'}
               </div>
             ) : upcoming.map((evt) => (
-              <div key={evt.id} className="kv-row" style={{ alignItems: 'flex-start' }}>
+              <div key={evt.id} className="kv-row event-row" style={{ alignItems: 'flex-start' }}>
                 <div style={{ minWidth: 126 }}>
-                  <div className="mono" style={{ fontSize: 12, fontWeight: 500 }}>
+                  <div className="mono event-time" style={{ fontSize: 12.5 }}>
                     {new Date(evt.start_time).toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' })}
                   </div>
                   <div className="mono" style={{ fontSize: 11.5, color: 'var(--ink-muted)' }}>{fmtTime(evt.start_time)} – {fmtTime(evt.end_time)}</div>
@@ -176,8 +176,8 @@ export const OverviewPage: React.FC<{
                 <div className="mono" style={{ fontSize: 11.5, color: 'var(--ink-muted)' }}>Last sync: {fmtDate(sync?.services?.gmail?.last_sync_completed_at)}</div>
               </div>
               <div style={{ textAlign: 'right' }}>
-                <div className="mono" style={{ fontSize: 18, fontWeight: 500 }}>{emailCount}</div>
-                <button className="btn btn-ghost" style={{ padding: '2px 0', fontSize: 12 }} onClick={() => onNavigate('emails')}>Browse →</button>
+                <div className="mono" style={{ fontSize: 20, fontWeight: 700, color: 'var(--accent)' }}>{emailCount}</div>
+                <button className="btn btn-ghost" style={{ padding: '2px 0', fontSize: 12 }} onClick={() => onNavigate('emails')}>Browse</button>
               </div>
             </div>
             <div className="kv-row">
@@ -186,8 +186,8 @@ export const OverviewPage: React.FC<{
                 <div className="mono" style={{ fontSize: 11.5, color: 'var(--ink-muted)' }}>Last sync: {fmtDate(sync?.services?.calendar?.last_sync_completed_at)}</div>
               </div>
               <div style={{ textAlign: 'right' }}>
-                <div className="mono" style={{ fontSize: 18, fontWeight: 500 }}>{eventCount}</div>
-                <button className="btn btn-ghost" style={{ padding: '2px 0', fontSize: 12 }} onClick={() => onNavigate('calendar')}>Agenda →</button>
+                <div className="mono" style={{ fontSize: 20, fontWeight: 700, color: 'var(--accent)' }}>{eventCount}</div>
+                <button className="btn btn-ghost" style={{ padding: '2px 0', fontSize: 12 }} onClick={() => onNavigate('calendar')}>Agenda</button>
               </div>
             </div>
             <div className="kv-row">
@@ -215,6 +215,14 @@ export const OverviewPage: React.FC<{
       </div>
     </div>
   );
+};
+
+const CATEGORY_TONE: Record<string, string> = {
+  Assessment: 'warn',
+  Interview: 'sky',
+  Meeting: 'sky',
+  Career: 'ok',
+  Finance: 'plum',
 };
 
 const CATEGORIES = ['', 'Assessment', 'Interview', 'Career', 'Finance', 'Meeting', 'General'];
@@ -294,7 +302,7 @@ export const EmailsPage: React.FC = () => {
                       {decodeHtml(m.snippet)}
                     </div>
                   </td>
-                  <td><span className="tag">{m.category || 'General'}</span></td>
+                  <td><span className={`tag ${CATEGORY_TONE[m.category || ''] || ''}`}>{m.category || 'General'}</span></td>
                   <td className="mono" style={{ fontSize: 12, color: 'var(--ink-muted)', whiteSpace: 'nowrap' }}>
                     {new Date(m.received_at).toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' })}
                   </td>
@@ -386,7 +394,7 @@ export const CalendarPage: React.FC = () => {
           <div className="agenda-date-label">{g.label}</div>
           {g.items.map((evt) => (
             <div key={evt.id} className="agenda-item">
-              <div className="mono" style={{ fontSize: 12.5, color: 'var(--ink-secondary)' }}>
+              <div className="mono event-time" style={{ fontSize: 12.5 }}>
                 {evt.is_all_day ? 'All day' : `${fmtTime(evt.start_time)} – ${fmtTime(evt.end_time)}`}
               </div>
               <div>

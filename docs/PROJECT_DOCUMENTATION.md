@@ -80,7 +80,7 @@ flowchart TD
 
 | Issue / Error | Root Cause | Solution Applied |
 | :--- | :--- | :--- |
-| **Vercel Build Error (`TS6133`, `TS6192`)** | Unused imports in dashboard `.tsx` files during strict TypeScript check (`tsc && vite build`). | Removed unused imports across `VoiceTesterModal.tsx`, `AgentMonitorPage.tsx`, `CalendarPage.tsx`, `CallHistoryPage.tsx`, `EmailsPage.tsx`, `OverviewPage.tsx`, `SettingsPage.tsx`; configured `"noUnusedLocals": false` in `tsconfig.json`. |
+| **Dashboard Build Error (`TS6133`, `TS6192`)** | Unused imports in dashboard `.tsx` files during strict TypeScript check (`tsc && vite build`). | Removed unused imports across `VoiceTesterModal.tsx`, `AgentMonitorPage.tsx`, `CalendarPage.tsx`, `CallHistoryPage.tsx`, `EmailsPage.tsx`, `OverviewPage.tsx`, `SettingsPage.tsx`; configured `"noUnusedLocals": false` in `tsconfig.json`. |
 | **Google OAuth `redirect_uri` Mismatch** | Google OAuth requires exact string match with Cloud Console. | Standardized redirect URI to `http://localhost:8000/auth/google/callback` and exposed both root and API v1 endpoints. |
 | **Google OAuth PKCE `invalid_grant`** | `google_auth_oauthlib.flow.Flow` auto-generated PKCE challenges on redirect, but new Flow instance on callback lacked the verifier. | Added `flow.autogenerate_code_verifier = False` in `GoogleOAuthManager.get_flow()` for confidential web clients using `client_secret`. |
 | **Offset-naive vs Offset-aware Datetime Error** | SQLite stores datetimes as naive strings; comparison against `datetime.now(timezone.utc)` crashed token refresh and sync. | Normalized all token expiry and sync timestamps to timezone-aware UTC before comparisons. |
