@@ -45,7 +45,7 @@ async def test_3pm_finds_the_3pm_meeting(dec_23):
     titles = [s["title"] for s in res["sources_used"]]
     assert "Intro call" in titles
     assert "Evening class" not in titles
-    assert "03:00 PM to Wednesday, December 23, 2026 03:30 PM" in res["evidence_summary"]
+    assert "on Wednesday, December 23, 2026 from 03:00 PM to 03:30 PM" in res["evidence_summary"]
     assert "Intro call" in res["response_text"]
 
 

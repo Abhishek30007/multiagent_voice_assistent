@@ -22,6 +22,7 @@ GREETINGS = ("hello", "hi", "hey", "who are you", "what can you do", "help")
 GREETING_PATTERN = re.compile(r"^(?:" + "|".join(re.escape(g) for g in GREETINGS) + r")\b")
 ABSTENTION_PHRASE = "i don't have verified information"
 CITATION_PATTERN = re.compile(r"\[(E\d+)\]")
+GROUPED_CITATION_PATTERN = re.compile(r"\[E\d+(?:\s*(?:,|;|and)\s*E\d+)+\]")
 
 INJECTION_PATTERNS = [
     r"ignore (all )?(previous|prior) (instructions|directions|rules)",
@@ -170,6 +171,8 @@ def _format_event_when(item: Dict[str, Any]) -> str:
         first, last = _all_day_dates(item)
         text = f"all day on {first.strftime('%A, %B %d, %Y')}"
         return text if last == first else f"{text} through {last.strftime('%A, %B %d, %Y')}"
+    if _to_local(start).date() == _to_local(end).date():
+        return f"on {_to_local(start).strftime('%A, %B %d, %Y')} from {_to_local(start).strftime('%I:%M %p')} to {_to_local(end).strftime('%I:%M %p')}"
     return f"from {_format_local(start)} to {_format_local(end)}"
 
 
@@ -214,11 +217,11 @@ def _calendar_check(asked: AskedTime, events: List[Dict[str, Any]], coverage) ->
     if not during and not covered:
         return {"status": "not_covered", "asked": asked_text}
     if not during:
-        result = f"Nothing is on his calendar on {asked_text}, so he appears to be free then."
+        result = f"Nothing is on Abhishek's calendar for {asked_text}, so he appears to be free then."
     elif asked.kind == "moment":
-        result = f"On {asked_text} his calendar has {listed}, so he is likely busy then."
+        result = f"Abhishek is likely busy at that time. His calendar has {listed}."
     else:
-        result = f"On {asked_text} his calendar has {listed}."
+        result = f"For {asked_text}, Abhishek's calendar has {listed}."
         if covered:
             result += " Nothing else is on it for that period."
     return {"status": "busy" if during else "free", "asked": asked_text, "result": result}
@@ -309,7 +312,7 @@ def evidence_validation_node(state: AgentState) -> Dict[str, Any]:
             summary_parts.append(f"[{ref}] [Calendar Event] '{item.get('summary')}' {_format_event_when(item)} (Status: {item.get('status')})")
         elif src_type == "calendar_check":
             entry = {"ref": ref, "type": "calendar", "id": "calendar_check", "title": f"Calendar check: {item['asked']}"}
-            summary_parts.append(f"[{ref}] [Calendar Check] {item['result']}")
+            summary_parts.append(f"[{ref}] [Calendar Check] Asked time: {item['asked']}. {item['result']}")
         else:
             entry = {"ref": ref, "type": "email", "id": str(item.get("id")), "title": str(item.get("subject"))}
             summary_parts.append(f"[{ref}] [Email Message] Subject: '{item.get('subject')}' from {item.get('sender')} on {_format_local(item['date'])} (Category: {item.get('category')}): {item.get('snippet')}")
@@ -359,6 +362,8 @@ def safety_agent_node(state: AgentState) -> Dict[str, Any]:
 # 6. Response Agent: Gemini + citation verification + deterministic fallback
 def validate_and_strip_citations(text: str, evidence_refs: Dict[str, Dict[str, str]]) -> Tuple[bool, str, List[Dict[str, str]]]:
     """[E#] ids verify karke TTS ke liye markers hata deta hai."""
+    # Gemini kabhi-kabhi [E1, E2] likhta hai; use [E1][E2] maan lo
+    text = GROUPED_CITATION_PATTERN.sub(lambda m: "".join(f"[{ref}]" for ref in re.findall(r"E\d+", m[0])), text)
     unique_ids = list(dict.fromkeys(CITATION_PATTERN.findall(text)))
     if not unique_ids:
         return (True, text.strip(), []) if ABSTENTION_PHRASE in text.lower() else (False, "", [])
@@ -499,7 +504,7 @@ def response_agent_node(state: AgentState) -> Dict[str, Any]:
     mail = [e for e in state.get("retrieved_evidence", []) if e.get("source_type") == "email"]
 
     if check.get("result"):
-        text = f"I checked his calendar. {check['result']}"
+        text = check["result"]
     elif any(kw in q for kw in ("available", "free", "busy", "schedule", "tomorrow", "assessment scheduled")):
         if cal:
             text = f"I checked his schedule. Abhishek has '{cal[0].get('summary', 'an event')}' scheduled around that time, so he may be unavailable."

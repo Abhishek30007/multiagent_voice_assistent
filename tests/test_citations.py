@@ -159,3 +159,10 @@ def test_new_agent_state_initializes_citation_fields():
     state = new_agent_state(query="test")
     assert state["evidence_refs"] == {}
     assert state["cited_sources"] == []
+
+
+def test_grouped_citations_are_accepted_and_still_verified():
+    refs = {"E1": {"id": "a"}, "E2": {"id": "b"}}
+    ok, text, cited = agent_nodes.validate_and_strip_citations("He is busy then [E1, E2].", refs)
+    assert (ok, text, len(cited)) == (True, "He is busy then.", 2)
+    assert agent_nodes.validate_and_strip_citations("He is busy then [E1, E9].", refs)[0] is False
