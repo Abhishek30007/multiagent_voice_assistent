@@ -20,6 +20,7 @@ class Settings(BaseSettings):
 
     OWNER_NAME: str = "Abhishek"
     OWNER_EMAIL: str = "abhishekkumarsaw414@gmail.com"
+    OWNER_TIMEZONE: str = "Asia/Kolkata"
 
     DATABASE_URL: str = "sqlite+aiosqlite:///./personal_ai_twin.db"
     DATABASE_SYNC_URL: str = "sqlite:///./personal_ai_twin.db"

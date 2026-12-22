@@ -2,6 +2,8 @@ import datetime
 import re
 from typing import Any, Dict, List, Optional, Tuple
 
+import dateutil.parser
+import dateutil.tz
 from langchain_core.runnables import RunnableConfig
 
 from app.agent.state import AgentState
@@ -10,6 +12,10 @@ from app.config import get_settings, logger
 from app.db import AsyncSessionLocal
 
 settings = get_settings()
+
+OWNER_TZ = dateutil.tz.gettz(settings.OWNER_TIMEZONE)
+if OWNER_TZ is None:
+    raise ValueError(f"Unknown OWNER_TIMEZONE: {settings.OWNER_TIMEZONE!r}")
 
 GREETINGS = ("hello", "hi", "hey", "who are you", "what can you do", "help")
 GREETING_PATTERN = re.compile(r"^(?:" + "|".join(re.escape(g) for g in GREETINGS) + r")\b")
@@ -135,9 +141,36 @@ async def gmail_agent_node(state: AgentState, config: RunnableConfig) -> Dict[st
     return {"retrieved_evidence": evidence, "audit_trail": audit_trail}
 
 
-# 3. Calendar Agent: natural time ko UTC window mein badal kar events nikalta hai
+def _now_local() -> datetime.datetime:
+    return datetime.datetime.now(OWNER_TZ)
+
+
+def _to_local(iso: str) -> datetime.datetime:
+    dt = dateutil.parser.isoparse(iso)
+    # SQLite tzinfo drop kar deta hai, stored values UTC hoti hain
+    if dt.tzinfo is None:
+        dt = dt.replace(tzinfo=datetime.timezone.utc)
+    return dt.astimezone(OWNER_TZ)
+
+
+def _format_local(iso: str) -> str:
+    return _to_local(iso).strftime("%A, %B %d, %Y %I:%M %p")
+
+
+def _format_event_when(item: Dict[str, Any]) -> str:
+    start, end = item["start_time"], item["end_time"]
+    if item.get("is_all_day"):
+        # All-day events are stored as UTC dates; Google's end date is exclusive
+        first = dateutil.parser.isoparse(start).date()
+        last = max(first, dateutil.parser.isoparse(end).date() - datetime.timedelta(days=1))
+        text = f"all day on {first.strftime('%A, %B %d, %Y')}"
+        return text if last == first else f"{text} through {last.strftime('%A, %B %d, %Y')}"
+    return f"from {_format_local(start)} to {_format_local(end)}"
+
+
+# 3. Calendar Agent: owner ke local time ko UTC window mein badal kar events nikalta hai
 def parse_time_window_from_query(query: str) -> Tuple[Optional[datetime.datetime], Optional[datetime.datetime]]:
-    now = datetime.datetime.now(datetime.timezone.utc)
+    now = _now_local()
     q = query.lower()
     target_date = now.date()
     has_date = False
@@ -165,15 +198,19 @@ def parse_time_window_from_query(query: str) -> Tuple[Optional[datetime.datetime
             hour += 12
         elif mer == "am" and hour == 12:
             hour = 0
+        elif not mer and 1 <= hour <= 7:
+            hour += 12  # "at 3" on a call means 3 PM, not 3 AM
         if 0 <= hour <= 23 and 0 <= minute <= 59:
-            target_dt = datetime.datetime(target_date.year, target_date.month, target_date.day, hour, minute, tzinfo=datetime.timezone.utc)
+            target_dt = datetime.datetime(target_date.year, target_date.month, target_date.day, hour, minute, tzinfo=OWNER_TZ).astimezone(datetime.timezone.utc)
             return target_dt - datetime.timedelta(hours=1), target_dt + datetime.timedelta(hours=2)
 
     if has_date:
-        start = datetime.datetime(target_date.year, target_date.month, target_date.day, 0, 0, 0, tzinfo=datetime.timezone.utc)
-        return start, start.replace(hour=23, minute=59, second=59)
+        start = datetime.datetime(target_date.year, target_date.month, target_date.day, 0, 0, 0, tzinfo=OWNER_TZ)
+        end = start.replace(hour=23, minute=59, second=59)
+        return start.astimezone(datetime.timezone.utc), end.astimezone(datetime.timezone.utc)
 
-    return now, now + datetime.timedelta(days=90)
+    now_utc = now.astimezone(datetime.timezone.utc)
+    return now_utc, now_utc + datetime.timedelta(days=90)
 
 
 async def calendar_agent_node(state: AgentState, config: RunnableConfig) -> Dict[str, Any]:
@@ -187,6 +224,9 @@ async def calendar_agent_node(state: AgentState, config: RunnableConfig) -> Dict
     terms = [w for w in re.findall(r"\b[a-zA-Z0-9_-]{3,}\b", query.lower()) if w not in CALENDAR_STOP_WORDS]
 
     async def _fetch(s):
+        # Specific day/time: saare events chahiye, keyword filter se busy slot chhup sakta hai
+        if end_w - start_w <= datetime.timedelta(days=1):
+            return await search_calendar_records(s, user_id, start_w, end_w, None, limit=20)
         recs = await search_calendar_records(s, user_id, start_w, end_w, terms or None, limit=5)
         # Keyword miss ho toh poori window ke events le lo (availability check ke liye)
         if not recs and terms:
@@ -235,10 +275,10 @@ def evidence_validation_node(state: AgentState) -> Dict[str, Any]:
         ref = f"E{len(sources_used) + 1}"
         if src_type == "calendar":
             entry = {"ref": ref, "type": "calendar", "id": str(item.get("id")), "title": str(item.get("summary"))}
-            summary_parts.append(f"[{ref}] [Calendar Event] '{item.get('summary')}' from {item.get('start_time')} to {item.get('end_time')} (Status: {item.get('status')})")
+            summary_parts.append(f"[{ref}] [Calendar Event] '{item.get('summary')}' {_format_event_when(item)} (Status: {item.get('status')})")
         else:
             entry = {"ref": ref, "type": "email", "id": str(item.get("id")), "title": str(item.get("subject"))}
-            summary_parts.append(f"[{ref}] [Email Message] Subject: '{item.get('subject')}' from {item.get('sender')} on {item.get('date')} (Category: {item.get('category')}): {item.get('snippet')}")
+            summary_parts.append(f"[{ref}] [Email Message] Subject: '{item.get('subject')}' from {item.get('sender')} on {_format_local(item['date'])} (Category: {item.get('category')}): {item.get('snippet')}")
         sources_used.append(entry)
         evidence_refs[ref] = entry
 
@@ -322,12 +362,12 @@ def generate_gemini_voice_response(
         from google.genai import types
 
         client = genai.Client(api_key=api_key, http_options=types.HttpOptions(timeout=10000))
-        now_utc = datetime.datetime.now(datetime.timezone.utc)
+        now_local = _now_local()
         prompt = f"""You are Abhishek's AI telephone assistant. A caller is speaking to you.
 He is currently unavailable.
-Current date and time (UTC): {now_utc.strftime('%A, %B %d, %Y %H:%M')}. Calendar times below are UTC.
+Current date and time: {now_local.strftime('%A, %B %d, %Y %I:%M %p')} ({settings.OWNER_TIMEZONE}). All times below, and times the caller says, are in this timezone.
 Use this to resolve words like "today", "tomorrow" and "next".
-For availability questions: an event in the evidence that overlaps the asked time means he is likely busy then; say what the event is and when.
+For availability questions: an event in the evidence that overlaps the asked time means he is likely busy then; say what the event is and when. Events near but not overlapping the asked time do not make him busy at that time.
 Your role: Answer the caller politely, naturally, and concisely (1-2 short spoken sentences), mentioning the source naturally (e.g., "According to his calendar..." or "In an email from ...").
 If a previous Assistant line ends with [interrupted], the caller cut you off mid-sentence: do not repeat the cut-off reply; respond directly to their new question using the prior context.
 

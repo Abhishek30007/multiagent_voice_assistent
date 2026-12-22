@@ -50,7 +50,7 @@ This product was designed and delivered across four progressive milestones:
 - **FR-2.2 Calendar & Gmail Retrieval Agents:** Resolve natural-language time references (`today`, `tomorrow`, `yesterday`, clock times like `4 PM`, or 90-day forward lookahead) and search SQLite/PostgreSQL snapshots.
 - **FR-2.3 Evidence Validation Agent:** Verify retrieved records support the query; enforce abstention (`evidence_valid = False`) when empty.
 - **FR-2.4 Safety & Policy Agent:** Enforce `RESTRICTED_QUERY_PATTERNS` (credentials, financial info, write actions, binding contracts) and `INDIRECT_INJECTION_PATTERNS` in email content.
-- **FR-2.5 Response Generation Agent:** Synthesize concise 1–2 sentence spoken responses using Gemini (`gemini-3.5-flash-lite` with fallbacks, 10s timeout, and UTC date resolution), backed by **Case 5 deterministic DB-template fallback** so live calls stay alive even if the LLM API fails.
+- **FR-2.5 Response Generation Agent:** Synthesize concise 1–2 sentence spoken responses using Gemini (`gemini-3.5-flash-lite` with fallbacks, 10s timeout, and date resolution in the owner's timezone), backed by **Case 5 deterministic DB-template fallback** so live calls stay alive even if the LLM API fails.
 
 ### Phase 3 — Real-Time Voice Telephony, Telemetry & Web Dashboard
 - **FR-3.1 Telephony & Voice Adapters:** Provide pluggable interfaces for Deepgram Nova-2 STT, Cartesia TTS (with synthetic WAV stub fallback), LiveKit SIP/WebRTC token generation, and Twilio TwiML webhooks (`/api/v1/voice/twilio/incoming`, `/process_speech`).

@@ -128,7 +128,7 @@ flowchart TB
 5. **`safety_agent_node`:** Enforces `RESTRICTED_QUERY_PATTERNS` (blocks passwords, OTPs, bank/salary queries, write actions like cancelling meetings/sending emails, and legal commitments) and `INDIRECT_INJECTION_PATTERNS` inside retrieved email bodies.
 6. **`response_agent_node`:**
    - **Case 1–3:** Safety refusals, greeting delivery, or grounded abstention when `evidence_valid` is `False`.
-   - **Case 4 (Gemini LLM):** Calls `gemini-3.5-flash-lite` (fallback `gemini-3.5-flash`, `gemini-flash-latest`) with current UTC time, recent `chat_history` (up to 8 turns, honoring `[interrupted]` tags), and `evidence_summary` under a 10s HTTP timeout.
+   - **Case 4 (Gemini LLM):** Calls `gemini-3.5-flash-lite` (fallback `gemini-3.5-flash`, `gemini-flash-latest`) with the current time in `OWNER_TIMEZONE`, recent `chat_history` (up to 8 turns, honoring `[interrupted]` tags), and `evidence_summary` under a 10s HTTP timeout.
    - **Case 5 (Deterministic Fallback):** Formats a grounded 1-sentence template directly from `retrieved_evidence` if Gemini is unavailable or times out, keeping the live call uninterrupted.
 
 ### 3.3 Real-Time Voice, WebSockets & Barge-In Architecture

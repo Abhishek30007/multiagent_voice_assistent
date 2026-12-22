@@ -7,6 +7,7 @@ from sqlalchemy import select
 
 from app.models import CalendarEvent, EmailMessage, User
 from app.agent.graph import personal_ai_graph
+from app.agent.nodes import OWNER_TZ
 from app.voice.session import CallSession
 from app.voice.adapters import CartesiaTTSAdapter, DeepgramSTTAdapter
 from app.telemetry import metrics_collector
@@ -137,8 +138,8 @@ async def test_e2e_06_unknown_personal_question(db_session: AsyncSession, test_o
 # 7. Conflicting email and calendar details test
 @pytest.mark.asyncio
 async def test_e2e_07_conflicting_details(db_session: AsyncSession, test_owner: User):
-    now = datetime.datetime.now(datetime.timezone.utc)
-    target = (now + datetime.timedelta(days=1)).replace(hour=16, minute=0, second=0, microsecond=0)
+    now = datetime.datetime.now(OWNER_TZ)
+    target = (now + datetime.timedelta(days=1)).replace(hour=16, minute=0, second=0, microsecond=0).astimezone(datetime.timezone.utc)
 
     # Calendar says "Online Assessment" at 4 PM
     event = CalendarEvent(
