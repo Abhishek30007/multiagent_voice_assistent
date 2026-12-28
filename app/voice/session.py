@@ -30,6 +30,7 @@ class CallSession:
         self.interruption_count = 0
         self.chat_history: List[Dict[str, str]] = []
         self.evidence_sources: List[Dict[str, str]] = []
+        self.caller_messages: List[str] = []
         self.is_active = True
         self.status = "connected"
 
@@ -113,6 +114,12 @@ class CallSession:
             if s not in self.evidence_sources:
                 self.evidence_sources.append(s)
 
+        if res.get("caller_message"):
+            # A caller who pauses and goes on is heard again from the start, so keep the longer version only
+            if self.caller_messages and res["caller_message"].startswith(self.caller_messages[-1]):
+                self.caller_messages.pop()
+            self.caller_messages.append(res["caller_message"])
+
         audio_out = await self.tts_adapter.synthesize(response_text)
         if turn_id != self._active_turn_id:
             raise asyncio.CancelledError()
@@ -127,6 +134,7 @@ class CallSession:
             "response_text": response_text,
             "audio_bytes": audio_out,
             "evidence_used": res.get("sources_used", []),
+            "caller_message": res.get("caller_message"),
             "audit_trail": res.get("audit_trail", []),
             "latency_ms": latency_ms,
             "is_safe": res.get("is_safe", True),
@@ -172,6 +180,8 @@ class CallSession:
         end_time = datetime.datetime.now(datetime.timezone.utc)
         duration = max(int((end_time - self.start_time).total_seconds()), 1)
         summary = f"Handled {self.turn_count} turn(s) ({self.interruption_count} interruption(s)). Sources referenced: {len(self.evidence_sources)}"
+        if self.caller_messages:
+            summary = f"Message from the caller: \"{' '.join(self.caller_messages)}\" {summary}"
 
         db_session.add(
             CallLog(

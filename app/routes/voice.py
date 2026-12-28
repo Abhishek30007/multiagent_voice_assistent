@@ -9,6 +9,7 @@ from fastapi.responses import Response
 from pydantic import BaseModel
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.agent.nodes import warm_up_gemini
 from app.config import logger
 from app.db import AsyncSessionLocal, get_db
 from app.routes.core import get_or_create_owner_user
@@ -65,6 +66,7 @@ def _turn_payload(call_id: str, session: CallSession, res: Dict[str, Any]) -> Di
         "response_text": res["response_text"],
         "latency_ms": res["latency_ms"],
         "evidence_used": res["evidence_used"],
+        "caller_message": res.get("caller_message"),
         "audit_trail": res.get("audit_trail", []),
         "is_safe": res.get("is_safe", True),
         "interrupted": res.get("interrupted", False),
@@ -124,6 +126,7 @@ async def voice_stream_websocket(websocket: WebSocket, call_id: str):
 
     active_task: Optional[asyncio.Task] = None
     turn_seq = 0
+    warm_up = asyncio.create_task(asyncio.to_thread(warm_up_gemini))  # during the greeting, so the first answer is quick
 
     async def _run_turn(audio: bytes, seq: int) -> None:
         try:
@@ -170,6 +173,7 @@ async def voice_stream_websocket(websocket: WebSocket, call_id: str):
                 break
     except WebSocketDisconnect:
         _cancel(active_task)
+        _cancel(warm_up)
         # Disconnect hone par session leak na ho aur CallLog DB mein save ho
         with anyio.CancelScope(shield=True):
             await _end_and_save(call_id)

@@ -37,8 +37,9 @@ WEEKDAY = re.compile(
     rf"|(?P<full>{_alternatives(n.lower() for n in calendar.day_name)}))\b"
 )
 IN_DAYS = re.compile(r"\bin\s+(\d{1,2})\s+days?\b")
-RELATIVE = re.compile(r"\b(day after tomorrow|day before yesterday|tomorrow|yesterday|today|tonight|(?:this|next) week|last night)\b")
-RELATIVE_OFFSET = {"day after tomorrow": 2, "tomorrow": 1, "today": 0, "tonight": 0, "yesterday": -1, "last night": -1, "day before yesterday": -2}
+RELATIVE = re.compile(r"\b(day after tomorrow|day before yesterday|day after yesterday|tomorrow|yesterday|today|tonight|(?:this|next) week|last night)\b")
+RELATIVE_OFFSET = {"day after tomorrow": 2, "tomorrow": 1, "today": 0, "tonight": 0, "yesterday": -1, "last night": -1, "day before yesterday": -2,
+                   "day after yesterday": -2}  # callers say this when they mean two days ago
 
 TIME_RANGE = re.compile(rf"\b{_CLOCK}\s*(?:-|–|to|and|till|until)\s*{_CLOCK}\b")
 TIME_POINTS = (
@@ -49,6 +50,7 @@ TIME_POINTS = (
     re.compile(rf"\b{_CLOCK}\s+in\s+the\s+(?:morning|afternoon|evening)\b"),
 )
 PAST_TENSE = re.compile(r"\b(was|were|did|had)\b")
+PRESENT_TENSE = re.compile(r"\b(is|are|will|can|does|do|has|next|this|coming)\b")
 
 
 @dataclass
@@ -101,7 +103,16 @@ def _next_day_of_month(day: int, today: datetime.date) -> datetime.date:
     raise UnclearDate(str(day))
 
 
-def _find_days(q: str, today: datetime.date) -> Tuple[Optional[Tuple[datetime.date, datetime.date]], str]:
+def _weekday_date(m: re.Match, today: datetime.date, past: bool) -> datetime.date:
+    ahead = (WEEKDAYS[m["short"] or m["full"]] - today.weekday()) % 7
+    if m["rel"] == "last" or (past and ahead > 0):
+        ahead -= 7
+    elif m["rel"] == "next" and ahead == 0:
+        ahead = 7
+    return today + ahead * DAY
+
+
+def _find_days(q: str, today: datetime.date, past: bool = False) -> Tuple[Optional[Tuple[datetime.date, datetime.date]], str]:
     """Returns the (first, last) day asked about, and the query without the date words."""
     for pattern in (ISO_DATE, NUMERIC_DATE, DAY_MONTH, MONTH_DAY):
         if m := pattern.search(q):
@@ -116,6 +127,10 @@ def _find_days(q: str, today: datetime.date) -> Tuple[Optional[Tuple[datetime.da
             days = (today, monday + 6 * DAY) if word.startswith("this") else (monday + 7 * DAY, monday + 13 * DAY)
         else:
             date = today + RELATIVE_OFFSET[word] * DAY
+            named = WEEKDAY.search(q)
+            if named and named["full"] and date.weekday() != WEEKDAYS[named["full"]]:
+                # "Yesterday, Saturday" on a Monday: the named day is the surer one
+                date = _weekday_date(named, today, past or RELATIVE_OFFSET[word] < 0)
             days = (date, date)
         rest = q if word in ("tonight", "last night") else q[:m.start()] + " " + q[m.end():]
         return days, rest
@@ -125,12 +140,7 @@ def _find_days(q: str, today: datetime.date) -> Tuple[Optional[Tuple[datetime.da
     elif m := ORDINAL_DAY.search(q):
         date = _next_day_of_month(int(m["day"]), today)
     elif m := WEEKDAY.search(q):
-        ahead = (WEEKDAYS[m["short"] or m["full"]] - today.weekday()) % 7
-        if m["rel"] == "last":
-            ahead -= 7
-        elif m["rel"] == "next" and ahead == 0:
-            ahead = 7
-        date = today + ahead * DAY
+        date = _weekday_date(m, today, past)
     else:
         return None, q
     return (date, date), q[:m.start()] + " " + q[m.end():]
@@ -179,7 +189,10 @@ def find_asked_time(query: str, now: datetime.datetime, earlier_queries: Optiona
     """None when the caller named no day or time. `earlier_queries` (oldest first) lets "and at 5?" keep the day."""
     today = now.date()
     q = _normalize(query)
-    days, rest = _find_days(q, today)
+    past = bool(PAST_TENSE.search(q))
+    if not past and not PRESENT_TENSE.search(q) and earlier_queries:
+        past = bool(PAST_TENSE.search(_normalize(earlier_queries[-1])))  # "Was he free yesterday?" ... "Saturday 4 PM"
+    days, rest = _find_days(q, today, past)
     start_min, end_min = _find_time(rest)
     if days is None and start_min is None:
         return None
@@ -198,7 +211,7 @@ def find_asked_time(query: str, now: datetime.datetime, earlier_queries: Optiona
                 break
         else:
             # "Is he free at 9 AM?" asked in the evening means tomorrow
-            passed = at(today, end_min or start_min) < now and not PAST_TENSE.search(q)
+            passed = at(today, end_min or start_min) < now and not past
             days = (today + DAY, today + DAY) if passed else (today, today)
 
     if start_min is None or days[0] != days[1]:

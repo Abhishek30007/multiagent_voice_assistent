@@ -15,6 +15,8 @@ def route_supervisor(state: AgentState) -> str:
     return {
         "safety_block": "safety_agent",
         "direct": "evidence_validator",
+        "message": "response_agent",
+        "small_talk": "response_agent",
         "gmail": "gmail_agent",
         "calendar": "calendar_agent",
     }.get(state.get("route"), "calendar_agent")
@@ -33,7 +35,7 @@ def build_multiagent_graph():
     wf.add_conditional_edges(
         "supervisor",
         route_supervisor,
-        {"safety_agent": "safety_agent", "evidence_validator": "evidence_validator", "gmail_agent": "gmail_agent", "calendar_agent": "calendar_agent"},
+        {"safety_agent": "safety_agent", "evidence_validator": "evidence_validator", "gmail_agent": "gmail_agent", "calendar_agent": "calendar_agent", "response_agent": "response_agent"},
     )
     wf.add_conditional_edges(
         "calendar_agent",
