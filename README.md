@@ -3,47 +3,41 @@
 [![Python](https://img.shields.io/badge/Python-3.11%2B-blue.svg)](https://www.python.org/)
 [![FastAPI](https://img.shields.io/badge/FastAPI-0.110%2B-009688.svg)](https://fastapi.tiangolo.com)
 [![LangGraph](https://img.shields.io/badge/LangGraph-0.2%2B-FF6F00.svg)](https://langchain-ai.github.io/langgraph/)
-[![LiveKit](https://img.shields.io/badge/LiveKit-Voice%20Agents-0052CC.svg)](https://livekit.io/)
-[![Deepgram](https://img.shields.io/badge/Deepgram-STT-13EF95.svg)](https://deepgram.com/)
 [![PostgreSQL](https://img.shields.io/badge/PostgreSQL-16-336791.svg)](https://www.postgresql.org/)
 [![Redis](https://img.shields.io/badge/Redis-7-DC382D.svg)](https://redis.io/)
 [![React](https://img.shields.io/badge/React-18-61DAFB.svg)](https://react.dev/)
 
-An autonomous personal AI telephone representative for **Abhishek**. When someone calls Abhishek's dedicated AI phone number, the assistant receives the incoming call, introduces itself as an AI assistant, transcribes the caller's speech in real-time, queries an integrated LangGraph multi-agent system grounded strictly in Abhishek's connected Gmail and primary Google Calendar records, and replies with natural speech.
+A personal AI phone representative for **Abhishek**. When someone calls Abhishek's own number and he does not pick up, the assistant answers on his laptop, says that it is an AI assistant, understands the caller, and answers only from his Gmail and Google Calendar. It can also take a message.
+
+The calls cost nothing extra: the laptop acts as a Bluetooth headset for the phone, and speech recognition and the voice run on the laptop.
 
 ---
 
-## 1. System Architecture
+## 1. How a Call Works
 
 ```
-Incoming Telephone Call
+Caller rings Abhishek's own number
         │
         ▼
-Telephony Provider (Twilio / Telnyx / Carrier)
+Phone, linked to the laptop by Bluetooth (Windows Phone Link)
         │
         ▼
-LiveKit SIP Trunking
+phone_assistant (runs on Windows)
+ ├── presses Accept, and hangs up at the end
+ ├── hears the caller: Silero finds the speech, Parakeet turns it into text
+ └── speaks: Piper turns the answer into a voice, VB-CABLE carries it into the call
+        │  text, over a WebSocket
+        ▼
+FastAPI backend + LangGraph agents (Docker)
+ ├── Supervisor Agent (what the caller wants, messages, prompt injection filter)
+ ├── Calendar Agent (free/busy worked out from the calendar)
+ ├── Gmail Agent (searches the synced emails)
+ ├── Evidence Validation Agent (no evidence, no claim)
+ ├── Safety Agent (no codes, passwords or bank details; no changes made)
+ └── Response Agent (Gemini, with a built-in answer if Gemini is slow or down)
         │
         ▼
-LiveKit Voice Session Manager
-        │
-        ▼
-Deepgram Speech-to-Text Adapter
-        │
-        ▼
-LangGraph Multi-Agent Engine
- ├── Supervisor Agent (Intent classification & prompt injection filter)
- ├── Gmail Retrieval Agent (Grounded email record extraction)
- ├── Calendar Agent (Schedule conflict & free/busy solver)
- ├── Evidence Validation Agent (Anti-hallucination verification)
- ├── Safety & Policy Agent (Privacy disclosure rules & write-action blocker)
- └── Response Generation Agent (Voice-optimized persona formulator)
-        │
-        ▼
-Cartesia / ElevenLabs Text-to-Speech Adapter
-        │
-        ▼
-Caller Hears Grounded AI Response
+PostgreSQL: emails, events and call log, synced from Google every 15 minutes
 ```
 
 ---
@@ -64,123 +58,82 @@ Caller Hears Grounded AI Response
 - **Safety & Policy Agent**: Filters out credentials, bank details, and OTPs. Prohibits making commitments or modifying events.
 - **Response Agent**: Formulates concise, natural, polite spoken answers without impersonating Abhishek.
 
-### Phase 3: Voice Calling, Observability & Dashboard
-- **LiveKit Agents & SIP Telephony**: Full telephone trunking, session isolation per call, interruption handling, and browser-based WebRTC testing.
-- **Provider Adapters**: Pluggable interfaces for STT (Deepgram), TTS (Cartesia / ElevenLabs), and Telephony (LiveKit SIP).
-- **OpenTelemetry & Metrics**: Tracks call latency, STT latency, agent execution time, time-to-first-spoken-response, and token costs.
+### Phase 3: Phone Calls, Metrics & Dashboard
+- **Phone assistant**: Answers real calls through Windows Phone Link, handles interruptions, takes messages, and hangs up when the caller is done.
+- **Metrics**: Call counts and answer times, kept in memory and shown on the dashboard.
 - **React + TypeScript Dashboard**:
   - **Overview**: Real-time sync status, email/calendar counts, and voice representative health.
   - **Emails**: Filterable by category (`Assessment`, `Interview`, `Career`, etc.) with keyword search.
   - **Calendar**: Today's and upcoming events with location and timing details.
-  - **Call History**: Call logs with duration, turn count, execution summary, and source references.
-  - **Agent Monitor**: Live latency breakdown, token consumption, and error rates.
-  - **Settings**: Google account connection, phone trunk settings, and privacy controls.
-  - **Interactive Voice Tester**: In-browser simulator to test telephone calls immediately.
+  - **Call History**: Call logs with duration, turn count, messages from callers, and source references.
+  - **Agent Monitor**: Answer times, call counts and how often no evidence was found.
+  - **Settings**: Google account connection, sync, and privacy rules.
+  - **Interactive Voice Tester**: In-browser simulator to test the agents without a phone call.
 
 ---
 
 ## 3. Directory Structure
 
 ```
-multiagent_voice_assistent/
-├── .env.example
-├── .gitignore
-├── Dockerfile
-├── docker-compose.yml
-├── requirements.txt
-├── pytest.ini
-├── README.md
-├── alembic.ini
-├── alembic/
-│   ├── env.py
-│   └── versions/
-│       └── 001_initial_phase1_schema.py
-├── app/
-│   ├── main.py
-│   ├── core/
-│   │   ├── config.py
-│   │   ├── database.py
-│   │   ├── logger.py
-│   │   ├── redis_client.py
-│   │   ├── security.py
-│   │   └── telemetry.py
-│   ├── models/
-│   │   ├── base.py
-│   │   ├── user.py
-│   │   ├── token.py
-│   │   ├── email.py
-│   │   ├── calendar.py
-│   │   ├── sync_state.py
-│   │   └── call_log.py
-│   ├── agent/
-│   │   ├── graph.py
-│   │   ├── state.py
-│   │   ├── nodes/
-│   │   │   ├── supervisor.py
-│   │   │   ├── gmail_agent.py
-│   │   │   ├── calendar_agent.py
-│   │   │   ├── evidence_validator.py
-│   │   │   ├── safety_agent.py
-│   │   │   └── response_agent.py
-│   │   └── tools/
-│   │       └── retrieval_tools.py
-│   ├── voice/
-│   │   ├── adapters/
-│   │   │   ├── base.py
-│   │   │   ├── deepgram_stt.py
-│   │   │   ├── cartesia_tts.py
-│   │   │   └── sip_telephony.py
-│   │   └── session/
-│   │       └── call_session.py
-│   └── api/
-│       └── v1/
-│           ├── router.py
-│           └── endpoints/
-│               ├── auth.py
-│               ├── emails.py
-│               ├── calendar.py
-│               ├── sync.py
-│               ├── agent.py
-│               ├── voice.py
-│               ├── calls.py
-│               ├── metrics.py
-│               └── health.py
-├── frontend/
-│   ├── package.json
-│   ├── vite.config.ts
-│   └── src/
-│       ├── App.tsx
-│       ├── pages/
-│       │   ├── OverviewPage.tsx
-│       │   ├── EmailsPage.tsx
-│       │   ├── CalendarPage.tsx
-│       │   ├── CallHistoryPage.tsx
-│       │   ├── AgentMonitorPage.tsx
-│       │   └── SettingsPage.tsx
-│       └── components/
-│           └── VoiceTesterModal.tsx
+multiagent_voice_call/
+├── app/                      backend (FastAPI, runs in Docker)
+│   ├── main.py               starts the app
+│   ├── config.py             settings from .env, logging, token encryption
+│   ├── db.py, models.py      database, tables, sync lock
+│   ├── schemas.py            API response shapes
+│   ├── telemetry.py          call counts and answer times
+│   ├── workers.py            Celery: sync every 15 minutes
+│   ├── agent/                LangGraph: graph.py, nodes.py, state.py, tools.py, when.py (dates and times)
+│   ├── routes/               API: core.py, data.py, agent.py, voice.py
+│   ├── services/             Google sign-in, Gmail and Calendar sync
+│   └── voice/session.py      one phone call: history, interruptions, messages
+├── phone_assistant/          answers real calls (runs on Windows, not in Docker)
+├── frontend/                 React dashboard
+├── alembic/                  database migrations
+├── scripts/                  sound check for calls, demo link, Google Cloud deploy
 ├── docs/
-│   ├── ARCHITECTURE.md
-│   └── GCP_DEPLOYMENT.md
 └── tests/
-    ├── conftest.py
-    ├── test_crypto.py
-    ├── test_email_ingestion.py
-    ├── test_calendar_ingestion.py
-    ├── test_auth.py
-    ├── test_api_endpoints.py
-    ├── test_sync_manager.py
-    ├── test_phase2_agents.py
-    ├── test_phase3_voice.py
-    ├── test_phase3_telemetry.py
-    └── test_e2e_scenarios.py
 ```
 
 ---
 
 ## 4. How to Run the Application
 
-### Option A: Local Development
+### Answer Real Phone Calls
+
+`phone_assistant` answers calls to your own number through Windows Phone Link and Bluetooth. Speech recognition (Parakeet) and the voice (Piper) run on this PC.
+
+1. Link your phone in Phone Link and set up calls. Install [VB-CABLE](https://vb-audio.com/Cable/) and restart.
+2. Install the packages: `python -m pip install -r phone_assistant/requirements.txt`
+3. Start the backend with Docker Compose (below), then in a second window run one of these:
+
+```
+python -m phone_assistant                   answers when you don't pick up within 12 seconds
+python -m phone_assistant --answer always   answers every call right away
+python -m phone_assistant --answer ask      answers only when you press A
+python -m phone_assistant --answer phone    your phone's auto answer picks up, and the assistant talks
+python -m phone_assistant --try             talk to it with the laptop's microphone, without a phone call
+python -m phone_assistant --fix-microphone  puts your own microphone back, if it stayed on VB-CABLE
+```
+
+While the phone rings, press **A** to hand the call over or **M** to take it yourself. Rejecting a call on the phone ends it, so use **A** instead. The first run downloads about 530 MB of speech models. `python scripts/check_call_audio.py` checks the call sound.
+
+Callers never hear about emails that contain codes, passwords or banking details.
+
+### Backend and Dashboard with Docker Compose
+
+Run the entire stack (PostgreSQL, Redis, FastAPI Backend, Celery Worker, Celery Beat, and React Frontend) with one command:
+
+```bash
+docker compose up -d --build
+```
+
+- Dashboard: [http://localhost:3000](http://localhost:3000)
+- Backend Swagger API Docs: [http://localhost:8000/docs](http://localhost:8000/docs)
+
+The ports are open to this PC only. The Docker database starts empty: connect Google once with **Reconnect Google** at `http://localhost:3000`, on this PC.
+
+### Without Docker (development)
 
 1. **Install dependencies**:
    ```bash
@@ -210,22 +163,7 @@ multiagent_voice_assistent/
    ```
    Open [http://localhost:3000](http://localhost:3000) to view the dashboard.
 
----
-
-### Option B: Docker Compose (Full Stack)
-
-Run the entire stack (PostgreSQL, Redis, FastAPI Backend, Celery Worker, Celery Beat, and React Frontend) with one command:
-
-```bash
-docker-compose up --build
-```
-
-- Dashboard: [http://localhost:3000](http://localhost:3000)
-- Backend Swagger API Docs: [http://localhost:8000/docs](http://localhost:8000/docs)
-
-The ports are open to this PC only. The Docker database starts empty: connect Google once with **Reconnect Google** at `http://localhost:3000`, on this PC.
-
-### Option C: Public demo link (Cloudflare Tunnel)
+### Public demo link (Cloudflare Tunnel)
 
 With Docker Desktop running, in PowerShell:
 
@@ -243,18 +181,18 @@ Anyone with the password sees everything the dashboard shows, including synced e
 
 ---
 
-## 5. Running the Complete Test Suite
-
-The repository contains **47 automated tests** covering unit, integration, and all 16 required end-to-end telephone call scenarios:
+## 5. Running the Tests
 
 ```bash
-python -m pytest -v
+python -m pip install -r requirements.txt numpy websockets
+python -m pytest
 ```
 
-All 47 tests execute against isolated SQLite in-memory databases and mocked provider adapters, requiring zero external network calls.
+The tests use in-memory SQLite databases and make no calls to Google or Gemini.
 
 ---
 
-## 6. Connecting a Real Phone Number
+## 6. More
 
-See [docs/GCP_DEPLOYMENT.md](docs/GCP_DEPLOYMENT.md) for full instructions on configuring a Twilio/Telnyx SIP trunk connected to LiveKit Agents for production PSTN telephone calls.
+- [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md), [docs/HLD.md](docs/HLD.md) and [docs/PRD.md](docs/PRD.md): design
+- [docs/GCP_DEPLOYMENT.md](docs/GCP_DEPLOYMENT.md): running the backend on Google Cloud
