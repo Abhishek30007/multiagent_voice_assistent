@@ -77,3 +77,6 @@ celerybeat.pid
 # OS
 .DS_Store
 Thumbs.db
+
+# Speech models, downloaded by phone_assistant
+phone_assistant/models/

@@ -1,0 +1,9 @@
+# Windows only. Everything here is free and open source.
+PyAudioWPatch>=0.2.12
+pycaw>=20260927
+uiautomation>=2.0.29
+psutil>=5.9
+websockets>=14
+numpy>=2.0
+sherpa-onnx>=2.0.4,<3
+piper-tts>=1.9,<2
