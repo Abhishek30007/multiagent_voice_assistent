@@ -9,7 +9,7 @@ NOT_IN_PROFILE = "I don't have verified information about that in Abhishek's res
 # These belong to the calendar or the emails, even when a project is mentioned
 NOT_ABOUT_PROFILE = re.compile(
     r"\b(e-?mails?|mails?|inbox|messages?|free|busy|available|unavailable|availability|calendar|schedule[ds]?|meetings?|appointments?|"
-    r"interviews?|assessments?|today|tomorrow|tonight|yesterday|(?:mon|tues|wednes|thurs|fri|satur|sun)day|deadline|\d+ ?[ap]\.?m)\b",
+    r"interviews?|assessments?|invit\w+|offer(?:s|ed)?|letters?|feedback|last date|due|submit\w*|reply|sent|send|receive[ds]?|today|tomorrow|tonight|yesterday|(?:mon|tues|wednes|thurs|fri|satur|sun)day|deadline|\d+ ?[ap]\.?m)\b",
     re.IGNORECASE,
 )
 ABOUT_THE_CALLER = re.compile(r"\b(i'?m|i am|we'?re|we are|this is|my name|we have|i have|calling)\b", re.IGNORECASE)
@@ -25,7 +25,7 @@ SECTION_WORDS = {
 }
 SECTION_PATTERNS = {name: re.compile(rf"\b(?:{words})(?!\w)", re.IGNORECASE) for name, words in SECTION_WORDS.items()}
 
-ASKS_TECH = re.compile(r"\b(tech\w*|stacks?|tools?|frameworks?|languages?|librar\w+|built (?:with|using|in|on)|made (?:with|using)|databases?)\b", re.IGNORECASE)
+ASKS_TECH = re.compile(r"\b(what (?:did|does|has) (?:he|it) use[ds]?|use[ds]? (?:to (?:build|make|create)|for|in)|tech\w*|stacks?|tools?|frameworks?|languages?|librar\w+|built (?:with|using|in|on)|made (?:with|using)|databases?)\b", re.IGNORECASE)
 ASKS_MORE = re.compile(r"\b(more|details?|detailed|elaborate|what else|anything else|explain|in depth)\b", re.IGNORECASE)
 NEEDS_THOUGHT = re.compile(r"\b(how|why|challenges?|difficult\w*|hardest|best|favou?rite|compare|difference|role|results?|accura\w+|when|proud)\b", re.IGNORECASE)
 FOLLOW_UP = re.compile(r"\b(it|that|this|one|he use[ds]?|did he|his role|there|more|details?|explain|elaborate|what else|project|next)\b", re.IGNORECASE)
@@ -51,6 +51,7 @@ SKILL_ALIASES = {
 class ProfileAnswer:
     text: str
     facts: List[Dict[str, Any]] = field(default_factory=list)
+    certain: bool = True  # False when only a general word such as "internship" pointed here
     complete: bool = True  # False when Gemini could word a better answer from the facts
 
 
@@ -155,6 +156,8 @@ def answer_from_profile(query: str, replies: List[str], facts: List[Dict[str, An
         return None
     if "about" in sections and len(sections) > 1:
         sections.remove("about")
+    if "project" in sections and "experience" in sections and not re.search(r"\b(?:intern\w*|experienced?|compan\w+)\b", query, re.IGNORECASE):
+        sections.remove("experience")  # "What projects has he worked on?"
     if "project" in sections and "skills" in sections:
         sections.remove("project" if ASKS_TECH.search(query) else "skills")
     found = [f for f in facts if f["section"] in sections]
@@ -171,6 +174,6 @@ def answer_from_profile(query: str, replies: List[str], facts: List[Dict[str, An
         text = " ".join(f["spoken"] for f in found[:2])
         if ASKS_MORE.search(query):
             text = " ".join([d for f in found for d in f["details"] if not any(d in r for r in replies)][:2]) or text
-        return ProfileAnswer(text, found, complete=not NEEDS_THOUGHT.search(query))
+        return ProfileAnswer(text, found, certain=False, complete=not NEEDS_THOUGHT.search(query))
     firsts = [next(f for f in found if f["section"] == s) for s in sections if any(f["section"] == s for f in found)]
-    return ProfileAnswer(" ".join(f["spoken"] for f in firsts[:2]), found, complete=False)
+    return ProfileAnswer(" ".join(f["spoken"] for f in firsts[:2]), found, certain=False, complete=False)
