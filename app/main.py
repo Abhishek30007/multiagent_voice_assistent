@@ -6,9 +6,10 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
 
 from app.config import get_settings, logger, setup_logging
-from app.db import close_redis_client, init_db
+from app.db import AsyncSessionLocal, close_redis_client, init_db
 from app.routes import api_router
 from app.routes.core import google_auth_callback
+from app.services.profile import load_profile
 
 settings = get_settings()
 
@@ -20,6 +21,11 @@ async def lifespan(app: FastAPI):
         await init_db()
     except Exception as e:
         logger.error(f"DB init failed: {e}")
+    try:
+        async with AsyncSessionLocal() as session:
+            await load_profile(session)
+    except Exception as e:
+        logger.error(f"Resume and portfolio facts could not be loaded: {e}")
     yield
     await close_redis_client()
 

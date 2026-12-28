@@ -81,7 +81,7 @@ export const OverviewPage: React.FC<{
       <div className="page-header">
         <div>
           <h1 className="page-title">{greeting()}, {auth?.owner_name || 'Abhishek'}.</h1>
-          <p className="page-subtitle">Your telephone assistant answers callers using verified records from Gmail and Google Calendar.</p>
+          <p className="page-subtitle">Your telephone assistant answers callers using verified records from Gmail, Google Calendar, and your resume and portfolio.</p>
         </div>
         <div style={{ display: 'flex', gap: 8 }}>
           <button className="btn btn-secondary" onClick={() => void load()} disabled={loading}>
@@ -209,7 +209,7 @@ export const OverviewPage: React.FC<{
             </div>
             <ul style={{ paddingLeft: 16, fontSize: 12.5, color: 'var(--ink-secondary)', display: 'flex', flexDirection: 'column', gap: 7 }}>
               <li>Introduces itself strictly as Abhishek&apos;s AI assistant.</li>
-              <li>Abstains when no matching email or calendar record exists.</li>
+              <li>Abstains when no matching email, calendar event or resume fact exists.</li>
               <li>Blocks OTPs, passwords, bank balances, and write requests.</li>
               <li>Rejects prompt-injection attempts before database retrieval.</li>
             </ul>

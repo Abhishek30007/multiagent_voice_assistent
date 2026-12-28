@@ -7,7 +7,7 @@
 [![Redis](https://img.shields.io/badge/Redis-7-DC382D.svg)](https://redis.io/)
 [![React](https://img.shields.io/badge/React-18-61DAFB.svg)](https://react.dev/)
 
-A personal AI phone representative for **Abhishek**. When someone calls Abhishek's own number and he does not pick up, the assistant answers on his laptop, says that it is an AI assistant, understands the caller, and answers only from his Gmail and Google Calendar. It can also take a message.
+A personal AI phone representative for **Abhishek**. When someone calls Abhishek's own number and he does not pick up, the assistant answers on his laptop, says that it is an AI assistant, understands the caller, and answers only from his Gmail, his Google Calendar, and his resume and portfolio. It can also take a message.
 
 The calls cost nothing extra: the laptop acts as a Bluetooth headset for the phone, and speech recognition and the voice run on the laptop.
 
@@ -30,6 +30,7 @@ phone_assistant (runs on Windows)
         ▼
 FastAPI backend + LangGraph agents (Docker)
  ├── Supervisor Agent (what the caller wants, messages, prompt injection filter)
+ ├── Profile Agent (projects, skills, experience and education from the resume and portfolio)
  ├── Calendar Agent (free/busy worked out from the calendar)
  ├── Gmail Agent (searches the synced emails)
  ├── Evidence Validation Agent (no evidence, no claim)
@@ -37,7 +38,7 @@ FastAPI backend + LangGraph agents (Docker)
  └── Response Agent (Gemini, with a built-in answer if Gemini is slow or down)
         │
         ▼
-PostgreSQL: emails, events and call log, synced from Google every 15 minutes and whenever a call comes in
+PostgreSQL: resume and portfolio facts, call log, and emails and events synced from Google every 15 minutes and whenever a call comes in
 ```
 
 ---
@@ -88,6 +89,7 @@ multiagent_voice_call/
 │   ├── services/             Google sign-in, Gmail and Calendar sync
 │   └── voice/session.py      one phone call: history, interruptions, messages
 ├── phone_assistant/          answers and places real calls (runs on Windows, not in Docker)
+├── profile/                  resume and portfolio facts for callers (profile.json is not in git)
 ├── frontend/                 React dashboard
 ├── alembic/                  database migrations
 ├── scripts/                  sound check for calls, demo link, Google Cloud deploy
@@ -119,6 +121,14 @@ python -m phone_assistant --fix-microphone  puts your own microphone back, if it
 While the phone rings, press **A** to hand the call over or **M** to take it yourself. Rejecting a call on the phone ends it, so use **A** instead. The first run downloads about 530 MB of speech models. `python scripts/check_call_audio.py` checks the call sound.
 
 Callers never hear about emails that contain codes, passwords or banking details.
+
+### Answers from Your Resume and Portfolio
+
+Callers can ask about projects, skills, experience, education and achievements. The facts are in `profile/profile.json`, which stays out of git; `profile/profile.example.json` shows the format. After changing it, run `docker compose restart backend`, which puts the new facts into the database.
+
+- `spoken` is the short answer the assistant says first. `details` are used for "tell me more" and for harder questions, which Gemini words.
+- `names` are other ways people say the title. `tech` answers questions such as "does he know Python?".
+- Leave out your phone number, email and address, because the assistant may say anything in this file.
 
 ### Call Someone from the Dashboard
 

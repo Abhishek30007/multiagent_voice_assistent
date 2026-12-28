@@ -16,6 +16,7 @@ class AgentState(TypedDict):
     retrieved_evidence: List[Dict[str, Any]]
     caller_message: Optional[str]  # what the caller wants passed on
     calendar_check: Optional[Dict[str, Any]]  # free/busy result for the asked time
+    profile_answer: Optional[Dict[str, Any]]  # {"text", "complete"} from the resume and portfolio
     evidence_valid: bool
     evidence_summary: Optional[str]
     evidence_refs: Dict[str, Dict[str, str]]  # {"E1": source_dict}
@@ -48,6 +49,7 @@ def new_agent_state(
         retrieved_evidence=[],
         caller_message=None,
         calendar_check=None,
+        profile_answer=None,
         evidence_valid=False,
         evidence_summary=None,
         evidence_refs={},

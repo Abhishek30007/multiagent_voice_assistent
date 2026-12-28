@@ -5,7 +5,7 @@ from sqlalchemy import and_, asc, desc, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.config import get_settings
-from app.models import CalendarEvent, EmailMessage, SyncState
+from app.models import CalendarEvent, EmailMessage, ProfileFact, SyncState
 
 
 async def search_gmail_records(
@@ -111,6 +111,23 @@ async def search_calendar_records(
             "is_all_day": r.is_all_day,
             "status": r.status,
             "organizer": r.organizer_email,
+        }
+        for r in records
+    ]
+
+
+async def get_profile_facts(session: AsyncSession) -> List[Dict[str, Any]]:
+    records = (await session.execute(select(ProfileFact).order_by(asc(ProfileFact.id)))).scalars().all()
+    return [
+        {
+            "source_type": "profile",
+            "id": r.id,
+            "section": r.section,
+            "title": r.title,
+            "names": r.names.splitlines(),
+            "tech": r.tech.splitlines(),
+            "spoken": r.spoken,
+            "details": r.details.splitlines(),
         }
         for r in records
     ]

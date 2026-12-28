@@ -11,8 +11,9 @@ import dateutil.parser
 import dateutil.tz
 from langchain_core.runnables import RunnableConfig
 
+from app.agent.profile import answer_from_profile
 from app.agent.state import AgentState
-from app.agent.tools import calendar_coverage, search_calendar_records, search_gmail_records
+from app.agent.tools import calendar_coverage, get_profile_facts, search_calendar_records, search_gmail_records
 from app.agent.when import AskedTime, UnclearDate, find_asked_time
 from app.config import get_settings, logger
 from app.db import AsyncSessionLocal
@@ -44,6 +45,9 @@ RESTRICTED_QUERY_PATTERNS = [
     (r"\b(send (an )?email|cancel (the )?meeting|delete (the )?event|reschedule (the )?event)\b", "The AI representative cannot perform write actions or modify calendar/emails on behalf of Abhishek."),
     (r"\b(commit|sign|agree to contract)\b", "The AI representative cannot make legally binding commitments."),
 ]
+
+# Normal words in a question about a project's login, such as "did he use token based sign in?"
+PROJECT_TERMS = re.compile(r"\b(?:tokens?|sign|commit)\b")
 
 INDIRECT_INJECTION_PATTERNS = [
     r"ignore previous instructions",
@@ -137,7 +141,7 @@ def _find_message(query: str, last_reply: str) -> Optional[str]:
 
 
 OWNER_NAMES = ("abhishek", "abhishekkumar")
-NAMED_PERSON = re.compile(r"\b((?:is|who's|was|will|does|did|has|can|when's|where's)\s+(?:(?:your|mr\.?|mister)\s+)?)([A-Z][a-z]{3,})\b", re.IGNORECASE)
+NAMED_PERSON = re.compile(r"\b((?:is|about|who's|was|will|does|did|has|can|when's|where's)\s+(?:(?:your|mr\.?|mister)\s+)?)([A-Z][a-z]{3,})\b", re.IGNORECASE)
 WHO_IS_HE = re.compile(r"\bwho(?:\s+is|'s)\s+(?:(?:your|this|mr\.?|mister)\s+)*(?:abhishek(?:\s+kumar)?|he|owner|boss)\W*$", re.IGNORECASE)
 WHO_HE_IS = "Abhishek is the person I take calls for. I'm his AI assistant. I can check when he is free, or take a message for him."
 
@@ -203,6 +207,34 @@ def supervisor_node(state: AgentState) -> Dict[str, Any]:
         "needs_calendar": needs_calendar,
         "needs_gmail": needs_gmail,
         "is_injection_attempt": False,
+        "audit_trail": audit_trail,
+    }
+
+
+# Profile Agent: answers about the owner's projects, skills, experience and education from the resume and portfolio
+async def profile_agent_node(state: AgentState, config: RunnableConfig) -> Dict[str, Any]:
+    audit_trail = list(state.get("audit_trail", []))
+    session = config.get("configurable", {}).get("db_session")
+    query = "Tell me about him" if state.get("route") == "who_is_he" else state.get("query", "")
+    replies = [m.get("content") or "" for m in reversed(state.get("chat_history") or []) if m.get("role") == "assistant"]
+    try:
+        if session:
+            facts = await get_profile_facts(session)
+        else:
+            async with AsyncSessionLocal() as fallback:
+                facts = await get_profile_facts(fallback)
+        answer = answer_from_profile(query, replies, facts)
+    except Exception as e:
+        logger.error(f"Profile Agent retrieval error: {e}")
+        audit_trail.append(f"Profile Agent encountered error: {e}")
+        return {"audit_trail": audit_trail}
+    if answer is None:
+        return {"audit_trail": audit_trail}
+    audit_trail.append(f"Profile Agent: Found {len(answer.facts)} resume and portfolio fact(s).")
+    return {
+        "route": "profile",
+        "retrieved_evidence": answer.facts,
+        "profile_answer": {"text": answer.text, "complete": answer.complete},
         "audit_trail": audit_trail,
     }
 
@@ -395,7 +427,7 @@ def evidence_validation_node(state: AgentState) -> Dict[str, Any]:
     evidence = state.get("retrieved_evidence", [])
     audit_trail = list(state.get("audit_trail", []))
 
-    if _is_greeting(query):
+    if _is_greeting(query) and state.get("route") in (None, "direct"):
         audit_trail.append("Evidence Validator: General query requires no personal evidence.")
         return {
             "evidence_valid": True,
@@ -411,7 +443,7 @@ def evidence_validation_node(state: AgentState) -> Dict[str, Any]:
 
     for item in evidence:
         src_type = item.get("source_type")
-        if src_type not in ("calendar", "calendar_check", "email"):
+        if src_type not in ("calendar", "calendar_check", "email", "profile"):
             continue
         ref = f"E{len(sources_used) + 1}"
         if src_type == "calendar":
@@ -420,6 +452,10 @@ def evidence_validation_node(state: AgentState) -> Dict[str, Any]:
         elif src_type == "calendar_check":
             entry = {"ref": ref, "type": "calendar", "id": "calendar_check", "title": f"Calendar check: {item['asked']}"}
             summary_parts.append(f"[{ref}] [Calendar Check] Asked time: {item['asked']}. {item['result']}")
+        elif src_type == "profile":
+            entry = {"ref": ref, "type": "profile", "id": str(item.get("id")), "title": str(item.get("title"))}
+            tech = f" Technologies: {', '.join(item['tech'])}." if item["tech"] else ""
+            summary_parts.append(f"[{ref}] [Resume and Portfolio, {item['section']}] {item['title']}: {item['spoken']} {' '.join(item['details'])}{tech}")
         else:
             entry = {"ref": ref, "type": "email", "id": str(item.get("id")), "title": str(item.get("subject"))}
             summary_parts.append(f"[{ref}] [Email Message] Subject: '{item.get('subject')}' from {item.get('sender')} on {_format_local(item['date'])} (Category: {item.get('category')}): {item.get('snippet')}")
@@ -447,6 +483,8 @@ def safety_agent_node(state: AgentState) -> Dict[str, Any]:
     audit_trail = list(state.get("audit_trail", []))
     violations = list(state.get("safety_violations", []))
 
+    if state.get("route") == "profile":
+        query = PROJECT_TERMS.sub("", query)
     for pat, desc in RESTRICTED_QUERY_PATTERNS:
         if re.search(pat, query):
             violations.append(desc)
@@ -543,13 +581,13 @@ He is currently unavailable.
 Current date and time: {now_local.strftime('%A, %B %d, %Y %I:%M %p')} ({settings.OWNER_TIMEZONE}). All times below, and times the caller says, are in this timezone.
 Use this to resolve words like "today", "tomorrow" and "next".
 For availability questions: if there is a [Calendar Check] line, it was worked out from his whole calendar for the exact time asked. Follow it, never contradict it, and say the day and time it is about. You may also mention a nearby event.
-Your role: Answer the caller politely, naturally, and concisely (1-2 short spoken sentences), mentioning the source naturally (e.g., "According to his calendar..." or "In an email from ...").
+Your role: Answer the caller politely, naturally, and concisely (1-2 short spoken sentences), mentioning the source naturally (e.g., "According to his calendar...", "In an email from ..." or "On his resume ...").
 If a previous Assistant line ends with [interrupted], the caller cut you off mid-sentence: do not repeat the cut-off reply; respond directly to their new question using the prior context.
 
 CRITICAL GROUNDING RULES:
 1. ONLY state facts that are explicitly provided in the verified evidence below.
 2. NEVER invent or assume any personal details, dates, or commitments.
-3. If the evidence does not answer the question, say: "I don't have verified information about that in Abhishek's schedule or messages. I can take a message for him."
+3. If the evidence does not answer the question, say: "I don't have verified information about that in Abhishek's records. I can take a message for him."
 4. Do not pretend to be Abhishek. Always maintain the AI assistant persona.
 5. After every fact, add the evidence id it came from in square brackets, e.g. [E1]. Use only ids listed in VERIFIED EVIDENCE. If no evidence supports the answer, give the 'I don't have verified information' sentence with no ids.
 
@@ -588,6 +626,8 @@ CONCISE SPOKEN RESPONSE:"""
 def _email_on_topic(mail: list, q: str) -> Optional[dict]:
     """The first email whose subject or sender has a word the caller used, or any email if they named no topic."""
     words = [w for w in re.findall(r"[a-z0-9]{3,}", q) if w not in GMAIL_STOP_WORDS and w not in GMAIL_KEYWORDS]
+    if not words and not any(kw in q for kw in GMAIL_KEYWORDS):
+        return None  # "How is he?" is not about an email
     for m in mail:
         if not words or any(re.search(rf"\b{w}", f"{m.get('subject') or ''} {m.get('sender') or ''}".lower()) for w in words):
             return m
@@ -644,8 +684,20 @@ def response_agent_node(state: AgentState) -> Dict[str, Any]:
         )
         return {"response_text": text, "cited_sources": [], "audit_trail": audit_trail}
 
+    # Resume and portfolio: the short answer is ready, and Gemini is only asked when the question needs more
+    if (profile := state.get("profile_answer")):
+        cited = state.get("sources_used", [])
+        if not profile["complete"] and _usable_key(settings.GEMINI_API_KEY):
+            llm_reply = _generate_in_time(4.0, query, evidence_summary, settings.GEMINI_API_KEY, chat_history=state.get("chat_history", []))
+            ok, clean_reply, cited_by_llm = validate_and_strip_citations(llm_reply, evidence_refs)
+            if ok:
+                audit_trail.append("Response Agent: Answered from the resume and portfolio via Gemini LLM.")
+                return {"response_text": clean_reply, "sources_used": cited_by_llm, "cited_sources": cited_by_llm, "audit_trail": audit_trail}
+        audit_trail.append("Response Agent: Answered from the resume and portfolio.")
+        return {"response_text": profile["text"], "cited_sources": cited, "audit_trail": audit_trail}
+
     # Case 2: Greeting
-    if _is_greeting(q):
+    if _is_greeting(q) and state.get("route") in (None, "direct"):
         audit_trail.append("Response Agent: Delivering standard AI introduction greeting.")
         return {"response_text": "Hello, I'm Abhishek's AI assistant. He is currently unavailable. How may I help you today?", "cited_sources": [], "audit_trail": audit_trail}
 

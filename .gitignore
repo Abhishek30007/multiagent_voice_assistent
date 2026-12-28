@@ -80,3 +80,6 @@ Thumbs.db
 
 # Speech models, downloaded by phone_assistant
 phone_assistant/models/
+
+# Your own resume and portfolio facts (see profile/profile.example.json)
+profile/profile.json
