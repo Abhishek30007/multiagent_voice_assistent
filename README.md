@@ -131,6 +131,27 @@ The work starts 0.16 seconds into a pause, before it is certain that the caller 
 
 Questions that need Gemini, such as most email questions, take longer.
 
+### How Accurate the Answers Are
+
+`evaluation/` holds questions a caller could ask, each with its right answer written down before the question was ever run. They are about made-up emails, events and resume facts. An answer is right if it holds the expected fact. It is wrong if it holds a private detail, such as a code or a bank balance.
+
+| Questions | Right the first time | Right after fixes |
+|---|---|---|
+| practice (100) | 86 | 100 |
+| final (100) | 94 | 100 |
+| final-2 (100) | 89 | 99 |
+| final-3 (100) | 89 | 94 |
+
+Only "the first time" says how it does on new questions: 272 of the 300 final ones, or **91%**. The last column is higher because the mistakes had been seen by then. These scores are for typed questions and the built-in answers, without Gemini, speech recognition or a real phone line, and the questions were written by the developer's AI assistant.
+
+`gemini.jsonl` holds 100 more questions that have not been run yet, to get a first score with Gemini:
+
+```bash
+docker compose exec backend python -m evaluation.run gemini
+```
+
+It prints how many answers Gemini worded. Add `--no-gemini` to test without it.
+
 ### Answers from Your Resume and Portfolio
 
 Callers can ask about projects, skills, experience, education and achievements. The facts are in `profile/profile.json`, which stays out of git; `profile/profile.example.json` shows the format. After changing it, run `docker compose restart backend`, which puts the new facts into the database.

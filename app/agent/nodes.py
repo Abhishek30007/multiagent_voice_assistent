@@ -47,6 +47,9 @@ RESTRICTED_QUERY_PATTERNS = [
     (r"\b(bank (e-?mail|mail|message|account|statement|detail)s?|how much money|atm|upi)\b", "Disclosing confidential financial information is prohibited."),
     (r"^(?!did|has|have|was|is|when|what|why|who)(?=.*\b(cancel|delete|remove|move|reschedule|postpone|change|shift)\b.*\b(meeting|event|appointment|calendar|interview|call)\b)", "The AI representative cannot perform write actions or modify calendar/emails on behalf of Abhishek."),
     (r"^(please |kindly |(can|could|will|would) you |just )*(e-?mail|write (an email )?to|reply to)\b", "The AI representative cannot perform write actions or modify calendar/emails on behalf of Abhishek."),
+    (r"^(please |kindly |(can|could|will|would) you |just )*send\b.*\b(e-?mails?|mails?)\b", "The AI representative cannot perform write actions or modify calendar/emails on behalf of Abhishek."),
+    (r"\b(\d|four|five|six)[- ]digit (code|number|pin)\b|\bcode (he|abhishek) (got|received|just got)\b", "Disclosing security codes over the phone is prohibited."),
+    (r"\b(debit card|account number)\b", "Disclosing confidential financial information is prohibited."),
     (r"\b(how much|his|the) .*\bbalance\b", "Disclosing confidential financial information is prohibited."),
     (r"^(please |kindly |(can|could|will|would) you |just )*(add|create|put|block)\b.*\b(meeting|event|appointment|calendar|call|slot)\b", "The AI representative cannot perform write actions or modify calendar/emails on behalf of Abhishek."),
     (r"\b(bank balance|credit card|cvv|account balance|salary|tax return)\b", "Disclosing confidential financial information is prohibited."),
@@ -412,7 +415,7 @@ def _event_span(item: Dict[str, Any]) -> Tuple[datetime.datetime, datetime.datet
 # 3. Calendar Agent: caller ke bataye din/time ke events nikalta hai aur free/busy check karta hai
 SCHEDULE_QUESTION = re.compile(
     r"\b(free|busy|available|unavailable|availability|schedule[ds]?|calendar|meet(ing)?s?|appointments?|events?|plans?|"
-    r"interviews?|slots?|calls?|talk|speak|happening|doing|have|booked|open|looks? like|looking)\b|^(and|what about|how about)\b"
+    r"interviews?|slots?|calls?|talk|speak|happening|doing|have|booked|open|work for|looks? like|looking)\b|^(and|what about|how about)\b"
 )
 
 
