@@ -37,7 +37,7 @@ FastAPI backend + LangGraph agents (Docker)
  └── Response Agent (Gemini, with a built-in answer if Gemini is slow or down)
         │
         ▼
-PostgreSQL: emails, events and call log, synced from Google every 15 minutes
+PostgreSQL: emails, events and call log, synced from Google every 15 minutes and whenever a call comes in
 ```
 
 ---
@@ -49,7 +49,7 @@ PostgreSQL: emails, events and call log, synced from Google every 15 minutes
 - **Gmail Ingestion**: MIME parsing, text & HTML extraction, category classification, and incremental history sync.
 - **Google Calendar Ingestion**: SyncToken-based incremental updates, timezone normalization to UTC, free/busy querying.
 - **PostgreSQL 16 & Redis 7**: Strict relational schemas for users, encrypted tokens, emails, calendar events, and call logs with distributed concurrency locking.
-- **Celery Workers & Beat**: Automated background synchronization every 15 minutes.
+- **Celery Workers & Beat**: Automated background synchronization every 15 minutes, plus one at the first ring of every call.
 
 ### Phase 2: LangGraph Multi-Agent Architecture
 - **Supervisor Agent**: Classifies caller intent, detects adversarial jailbreaks, and orchestrates specialized retrieval agents.
@@ -82,7 +82,7 @@ multiagent_voice_call/
 │   ├── db.py, models.py      database, tables, sync lock
 │   ├── schemas.py            API response shapes
 │   ├── telemetry.py          call counts and answer times
-│   ├── workers.py            Celery: sync every 15 minutes
+│   ├── workers.py            Celery: sync every 15 minutes and on calls
 │   ├── agent/                LangGraph: graph.py, nodes.py, state.py, tools.py, when.py (dates and times)
 │   ├── routes/               API: core.py, data.py, agent.py, voice.py
 │   ├── services/             Google sign-in, Gmail and Calendar sync

@@ -52,6 +52,15 @@ def backend_is_up(url: str) -> bool:
         return False
 
 
+def request_sync(url: str) -> None:
+    """Asks the backend to fetch the newest emails and events. The call goes on whatever happens here."""
+    try:
+        with urllib.request.urlopen(urllib.request.Request(f"{url}/api/v1/sync/incoming_call", method="POST"), timeout=5):
+            print("   Updating Gmail and Calendar for this call.")
+    except OSError as e:
+        print(f"   Gmail and Calendar could not be updated ({e}). Answers will use the last sync.")
+
+
 def pressed_key() -> str:
     key = ""
     while msvcrt.kbhit():
@@ -129,6 +138,7 @@ async def phone_picks_up(args, phone) -> bool:
 
 async def handle_call(args, phone, ears, voice, caller: str) -> None:
     print(f"\n{time.strftime('%H:%M:%S')}  Incoming call: {caller}")
+    asyncio.get_running_loop().run_in_executor(None, request_sync, args.backend)  # not awaited, so it never delays the call
     if not await (phone_picks_up if args.answer == "phone" else pick_up)(args, phone):
         return
     print("   Answered.")

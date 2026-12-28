@@ -38,3 +38,20 @@ async def test_sync_trigger_api(client: AsyncClient, test_owner: User):
         data = res.json()
         assert data["success"] is True
         assert data["data"]["status"] == "queued"
+
+
+@pytest.mark.asyncio
+async def test_incoming_call_queues_a_sync_in_the_worker(client: AsyncClient, test_owner: User):
+    with patch("app.routes.core.task_sync_user_data.apply_async") as queue:
+        queue.return_value.id = "task-1"
+        res = await client.post("/api/v1/sync/incoming_call")
+    assert res.status_code == 200
+    assert res.json()["data"]["task_id"] == "task-1"
+    assert queue.call_args.kwargs["kwargs"] == {"user_id": test_owner.id}
+
+
+@pytest.mark.asyncio
+async def test_incoming_call_reports_when_the_sync_cannot_start(client: AsyncClient, test_owner: User):
+    with patch("app.routes.core.task_sync_user_data.apply_async", side_effect=ConnectionError("no redis")):
+        res = await client.post("/api/v1/sync/incoming_call")
+    assert res.status_code == 503

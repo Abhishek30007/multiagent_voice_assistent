@@ -98,6 +98,7 @@ flowchart TB
     Redis --> CeleryWorker
     CeleryWorker --> SyncMgr
     REST -->|POST /sync/all| SyncMgr
+    REST -->|POST /sync/incoming_call| CeleryWorker
     SyncMgr <-->|SET NX EX 600| Redis
     SyncMgr --> EmailIng
     SyncMgr --> CalIng
@@ -119,7 +120,7 @@ flowchart TB
 - **Concurrency & Service Isolation (`SyncManager` + `DistributedSyncLock`):**
   - Acquires Redis mutex `lock:sync:user:{user_id}` via atomic `SET key val NX EX 600` (10-minute safety TTL; released immediately in `__aexit__`). Falls back to `_memory_locks` if Redis is unavailable.
   - Wraps Gmail and Calendar syncs in independent `try/except` blocks so a failure in one service never blocks the other.
-- **Scheduling:** Celery Beat (`app/workers.py`) triggers `task_scheduled_sync_all` every `AUTO_SYNC_INTERVAL_MINUTES` (default `15`), while `POST /api/v1/sync/all` (dashboard **Sync Now**) triggers immediate background ingestion.
+- **Scheduling:** Celery Beat (`app/workers.py`) triggers `task_scheduled_sync_all` every `AUTO_SYNC_INTERVAL_MINUTES` (default `15`), while `POST /api/v1/sync/all` (dashboard **Sync Now**) triggers immediate background ingestion. When the phone rings, `phone_assistant` calls `POST /api/v1/sync/incoming_call`, which queues an incremental sync in the Celery worker without delaying the call.
 
 ### 3.2 LangGraph Multi-Agent Pipeline
 `personal_ai_graph` (`app/agent/graph.py`) processes a shared `AgentState` (`app/agent/state.py`) in Python RAM per turn:
@@ -234,7 +235,7 @@ erDiagram
 | `/api/v1/health` | `GET` | Database & Redis readiness check |
 | `/api/v1/auth/google/url`, `/auth/google/callback` | `GET` | Google OAuth 2.0 flow & token persistence |
 | `/api/v1/auth/google/status`, `/disconnect` | `GET` / `POST` | Connection/expiry status and token revocation |
-| `/api/v1/sync/all`, `/gmail`, `/calendar`, `/status` | `POST` / `GET` | On-demand sync triggers and sync health |
+| `/api/v1/sync/all`, `/gmail`, `/calendar`, `/incoming_call`, `/status` | `POST` / `GET` | On-demand sync triggers and sync health |
 | `/api/v1/emails`, `/emails/stats/summary` | `GET` | Paginated, searchable email archive & stats |
 | `/api/v1/calendar/events`, `/availability` | `GET` | Event agenda and UTC conflict checking |
 | `/api/v1/agent/query`, `/topology` | `POST` / `GET` | Direct LangGraph query execution & node metadata |

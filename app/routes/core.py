@@ -1,3 +1,4 @@
+import asyncio
 import datetime
 import json
 
@@ -22,6 +23,7 @@ from app.schemas import (
 from app.services.google_oauth import GoogleOAuthManager
 from app.services.sync import CalendarIngestionService, EmailIngestionService, SyncManager
 from app.telemetry import metrics_collector
+from app.workers import task_sync_user_data
 
 settings = get_settings()
 
@@ -185,6 +187,22 @@ async def trigger_sync_calendar(background_tasks: BackgroundTasks, force_full: b
     user = await get_or_create_owner_user(db)
     background_tasks.add_task(_run_background_sync, user.id, "calendar", force_full)
     return APIResponse(success=True, message="Background synchronization started for Google Calendar", data=SyncTriggerResponse(task_id=f"sync_calendar_{user.id}", status="queued", message="Calendar ingestion initiated"))
+
+
+@sync_router.post("/incoming_call", response_model=APIResponse[SyncTriggerResponse])
+async def sync_for_incoming_call(db: AsyncSession = Depends(get_db)):
+    """Fetches the latest emails and events while the phone rings.
+
+    Runs in the Celery worker, because Google's client blocks and would hold up the answers of the call if it ran here.
+    """
+    user = await get_or_create_owner_user(db)
+    try:
+        # A sync that could not start within a minute is of no use to this call.
+        task = await asyncio.to_thread(task_sync_user_data.apply_async, kwargs={"user_id": user.id}, expires=60, retry=False)
+    except Exception as e:
+        logger.error(f"Could not start the sync for an incoming call: {e}")
+        raise HTTPException(status_code=503, detail="The sync could not be started")
+    return APIResponse(success=True, message="Synchronization started for the incoming call", data=SyncTriggerResponse(task_id=task.id, status="queued", message="Gmail and Calendar are being updated"))
 
 
 @sync_router.get("/status", response_model=APIResponse[SyncStatusResponse])
