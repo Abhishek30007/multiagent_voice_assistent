@@ -84,7 +84,7 @@ export const AgentMonitorPage: React.FC<{ health: HealthStatus | null }> = ({ he
       <div className="page-header">
         <div>
           <h1 className="page-title">Agent &amp; Runtime</h1>
-          <p className="page-subtitle">Live OpenTelemetry counters and LangGraph pipeline topology for this server process</p>
+          <p className="page-subtitle">Live counters and LangGraph pipeline topology for this server process</p>
         </div>
         <button className="btn btn-secondary" onClick={() => void load()} disabled={loading}>
           <RefreshCw size={14} /><span>{loading ? 'Loading…' : 'Refresh'}</span>
@@ -205,7 +205,7 @@ export const SettingsPage: React.FC<{ auth: AuthStatus | null; onRefreshStatus: 
       <div className="page-header">
         <div>
           <h1 className="page-title">Connections &amp; Guardrails</h1>
-          <p className="page-subtitle">Manage Google OAuth credentials, background sync, and telephony webhook settings</p>
+          <p className="page-subtitle">Manage Google OAuth credentials, background sync, and phone call setup</p>
         </div>
       </div>
 
@@ -245,12 +245,12 @@ export const SettingsPage: React.FC<{ auth: AuthStatus | null; onRefreshStatus: 
 
         <section className="panel">
           <div className="panel-header">
-            <div><div className="panel-title">Voice &amp; Telephony Endpoints</div><div className="panel-kicker">Twilio TwiML webhooks &amp; LiveKit SIP adapter</div></div>
+            <div><div className="panel-title">Phone Calls</div><div className="panel-kicker">Answered on this laptop through Phone Link</div></div>
           </div>
-          <div className="kv-row"><span>Twilio incoming call webhook</span><code className="mono" style={{ fontSize: 12 }}>POST /api/v1/voice/twilio/incoming</code></div>
-          <div className="kv-row"><span>Twilio speech turn webhook</span><code className="mono" style={{ fontSize: 12 }}>POST /api/v1/voice/twilio/process_speech</code></div>
-          <div className="kv-row"><span>Speech-to-Text / Reasoning</span><span className="mono" style={{ fontSize: 12, color: 'var(--ink-secondary)' }}>Deepgram Nova-2 · Gemini 3.5 Flash Lite</span></div>
-          <div className="kv-row"><span>Text-to-Speech</span><span className="mono" style={{ fontSize: 12, color: 'var(--ink-secondary)' }}>Cartesia Sonic (WAV stub fallback if API key unset)</span></div>
+          <div className="kv-row"><span>Start the assistant</span><code className="mono" style={{ fontSize: 12 }}>python -m phone_assistant</code></div>
+          <div className="kv-row"><span>Speech-to-Text</span><span className="mono" style={{ fontSize: 12, color: 'var(--ink-secondary)' }}>Parakeet, on this laptop</span></div>
+          <div className="kv-row"><span>Reasoning</span><span className="mono" style={{ fontSize: 12, color: 'var(--ink-secondary)' }}>LangGraph · Gemini 3.5 Flash Lite</span></div>
+          <div className="kv-row"><span>Text-to-Speech</span><span className="mono" style={{ fontSize: 12, color: 'var(--ink-secondary)' }}>Piper, on this laptop</span></div>
         </section>
 
         <section className="panel">

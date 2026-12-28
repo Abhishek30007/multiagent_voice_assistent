@@ -9,7 +9,6 @@ from sqlalchemy import select
 from app.agent import nodes
 from app.agent.when import find_asked_time
 from app.models import CalendarEvent, CallLog, EmailMessage
-from app.voice.adapters import CartesiaTTSAdapter, DeepgramSTTAdapter
 from app.voice.session import CallSession
 from phone_assistant.text import is_goodbye
 
@@ -31,10 +30,10 @@ async def call(db_session, test_owner, monkeypatch):
         snippet="An update of the database course you can take", body_text="", received_at=datetime.datetime.now(UTC), category="Other",
     ))
     await db_session.commit()
-    session = CallSession("real_call", "+910000000000", test_owner.id, DeepgramSTTAdapter(), CartesiaTTSAdapter())
+    session = CallSession("real_call", "+910000000000", test_owner.id)
 
     async def say(text):
-        return (await session.process_caller_audio(text.encode(), db_session))["response_text"]
+        return (await session.process_turn(text, db_session))["response_text"]
 
     say.session = session
     return say

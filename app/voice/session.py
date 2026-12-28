@@ -9,8 +9,7 @@ from app.agent.graph import personal_ai_graph
 from app.agent.state import new_agent_state
 from app.config import logger
 from app.models import CallLog
-from app.telemetry import metrics_collector, trace_span
-from app.voice.adapters import CartesiaTTSAdapter, DeepgramSTTAdapter
+from app.telemetry import measure_time, metrics_collector
 
 MAX_CHAT_HISTORY_MESSAGES = 40
 
@@ -18,12 +17,10 @@ MAX_CHAT_HISTORY_MESSAGES = 40
 class CallSession:
     """Har phone call ki apni isolated state, turn handling aur barge-in control."""
 
-    def __init__(self, call_id: str, caller_number: str, user_id: int, stt_adapter: DeepgramSTTAdapter, tts_adapter: CartesiaTTSAdapter):
+    def __init__(self, call_id: str, caller_number: str, user_id: int):
         self.call_id = call_id
         self.caller_number = caller_number
         self.user_id = user_id
-        self.stt_adapter = stt_adapter
-        self.tts_adapter = tts_adapter
 
         self.start_time = datetime.datetime.now(datetime.timezone.utc)
         self.turn_count = 0
@@ -36,18 +33,12 @@ class CallSession:
 
         self._active_turn_task: Optional[asyncio.Task] = None
         self._active_turn_id = 0
-        self._is_speaking = False
         self._pending_response_text = ""
 
     def _append_history(self, role: str, content: str) -> None:
         self.chat_history.append({"role": role, "content": content})
         if len(self.chat_history) > MAX_CHAT_HISTORY_MESSAGES:
             self.chat_history = self.chat_history[-MAX_CHAT_HISTORY_MESSAGES:]
-
-    async def get_greeting(self) -> str:
-        greeting = "Hello, I'm Abhishek's AI assistant. He is currently unavailable. How may I help you?"
-        self._append_history("assistant", greeting)
-        return greeting
 
     async def handle_barge_in(self, spoken_text: Optional[str] = None) -> Dict[str, Any]:
         cancelled = False
@@ -63,7 +54,6 @@ class CallSession:
             cancelled = True
 
         self._active_turn_task = None
-        self._is_speaking = False
 
         # Caller ne jitna suna utna history mein [interrupted] cue ke saath save rakho
         if spoken_text and spoken_text.strip():
@@ -87,17 +77,12 @@ class CallSession:
             "chat_history_len": len(self.chat_history),
         }
 
-    async def _execute_turn(self, audio_bytes: bytes, db_session: AsyncSession, turn_id: int) -> Dict[str, Any]:
+    async def _execute_turn(self, transcript: str, db_session: AsyncSession, turn_id: int) -> Dict[str, Any]:
         t0 = datetime.datetime.now()
 
-        with trace_span("speech_to_text", {"call_id": self.call_id}):
-            transcript = await self.stt_adapter.transcribe(audio_bytes)
         self._append_history("user", transcript)
-        if turn_id != self._active_turn_id:
-            raise asyncio.CancelledError()
-
         state = new_agent_state(query=transcript, caller_phone=self.caller_number, call_id=self.call_id, chat_history=self.chat_history)
-        with trace_span("agent_execution", {"call_id": self.call_id}):
+        with measure_time("agent_execution"):
             res = await personal_ai_graph.ainvoke(state, config={"configurable": {"db_session": db_session, "user_id": self.user_id}})
         if turn_id != self._active_turn_id:
             raise asyncio.CancelledError()
@@ -106,7 +91,7 @@ class CallSession:
             metrics_collector.record_unsupported_query()
 
         response_text = res.get("response_text", "I'm sorry, I encountered a brief issue. Could you repeat that?")
-        self._pending_response_text, self._is_speaking = response_text, True
+        self._pending_response_text = response_text
 
         cited_sources = res.get("cited_sources", [])
         logger.info(f"[{self.call_id}] Turn {self.turn_count} cited sources: {cited_sources}")
@@ -120,19 +105,14 @@ class CallSession:
                 self.caller_messages.pop()
             self.caller_messages.append(res["caller_message"])
 
-        audio_out = await self.tts_adapter.synthesize(response_text)
-        if turn_id != self._active_turn_id:
-            raise asyncio.CancelledError()
-
         self._append_history("assistant", response_text)
-        self._pending_response_text, self._is_speaking = "", False
+        self._pending_response_text = ""
         latency_ms = int((datetime.datetime.now() - t0).total_seconds() * 1000)
-        metrics_collector.record_latency("time_to_first_spoken_response", float(latency_ms))
+        metrics_collector.record_latency("full_answer", float(latency_ms))
 
         return {
             "transcript": transcript,
             "response_text": response_text,
-            "audio_bytes": audio_out,
             "evidence_used": res.get("sources_used", []),
             "caller_message": res.get("caller_message"),
             "audit_trail": res.get("audit_trail", []),
@@ -141,22 +121,20 @@ class CallSession:
             "interrupted": False,
         }
 
-    async def process_caller_audio(self, audio_bytes: bytes, db_session: AsyncSession, interrupt_active: bool = True) -> Dict[str, Any]:
+    async def process_turn(self, transcript: str, db_session: AsyncSession, interrupt_active: bool = True) -> Dict[str, Any]:
         if interrupt_active and self._active_turn_task and not self._active_turn_task.done():
             await self.handle_barge_in()
 
         self.turn_count += 1
         self._active_turn_id += 1
-        task = asyncio.create_task(self._execute_turn(audio_bytes, db_session, self._active_turn_id))
+        task = asyncio.create_task(self._execute_turn(transcript, db_session, self._active_turn_id))
         self._active_turn_task = task
         try:
             return await task
         except asyncio.CancelledError:
-            self._is_speaking = False
             return {
                 "transcript": "",
                 "response_text": "",
-                "audio_bytes": b"",
                 "evidence_used": [],
                 "audit_trail": ["Turn interrupted by caller barge-in."],
                 "latency_ms": 0,
@@ -176,7 +154,7 @@ class CallSession:
                 pass
             self._active_turn_task = None
 
-        self.is_active, self._is_speaking, self.status = False, False, status
+        self.is_active, self.status = False, status
         end_time = datetime.datetime.now(datetime.timezone.utc)
         duration = max(int((end_time - self.start_time).total_seconds()), 1)
         summary = f"Handled {self.turn_count} turn(s) ({self.interruption_count} interruption(s)). Sources referenced: {len(self.evidence_sources)}"
