@@ -26,6 +26,7 @@ if OWNER_TZ is None:
 
 GREETINGS = ("hello", "hi", "hey", "who are you", "what can you do", "help")
 GREETING_PATTERN = re.compile(r"^(?:" + "|".join(re.escape(g) for g in GREETINGS) + r")\b")
+ASKED_GEMINI = "Response Agent: Asked Gemini."
 ABSTENTION_PHRASE = "i don't have verified information"
 CITATION_PATTERN = re.compile(r"\[(E\d+)\]")
 GROUPED_CITATION_PATTERN = re.compile(r"\[E\d+(?:\s*(?:,|;|and)\s*E\d+)+\]")
@@ -106,7 +107,7 @@ MESSAGE_REQUEST = re.compile(
     r"|(?:tell|inform|remind|ask)\s+(?:him|abhishek)\b(?=.{4})|let\s+(?:him|abhishek)\s+know\b)",
     re.IGNORECASE,
 )
-BEFORE_MESSAGE = re.compile(r"^(?:[\s,.:;-]|(?:that|saying|which says|for|to|him|abhishek|uh|um|please|okay|and)\b)+", re.IGNORECASE)
+BEFORE_MESSAGE = re.compile(r"^(?:[\s,.:;?!-]|(?:that|saying|which says|for|to|him|abhishek|uh|um|please|okay|and)\b)+", re.IGNORECASE)
 AGREES = re.compile(r"^(?:yes|yeah|yep|sure|okay|ok|please|of course|do that)\b", re.IGNORECASE)
 QUESTION_ABOUT_HIM = re.compile(r"^(?:\W|actually|okay|so|and)*(?:is|was|were|did|does|has|had|when|what|where|who|why|how)\b", re.IGNORECASE)
 NEVER_MIND = re.compile(r"^(?:no|nope|nothing|never ?mind|forget it|cancel|leave it)\b", re.IGNORECASE)
@@ -142,6 +143,7 @@ def _find_message(query: str, last_reply: str) -> Optional[str]:
 
 OWNER_NAMES = ("abhishek", "abhishekkumar")
 NAMED_PERSON = re.compile(r"\b((?:is|about|who's|was|will|does|did|has|can|when's|where's)\s+(?:(?:your|mr\.?|mister)\s+)?)([A-Z][a-z]{3,})\b", re.IGNORECASE)
+SPLIT_NAME = re.compile(r"\b((?:is|about|will|does|has|can)\s+)an?\s+([a-z]{4,8})\b", re.IGNORECASE)
 WHO_IS_HE = re.compile(r"\bwho(?:\s+is|'s)\s+(?:(?:your|this|mr\.?|mister)\s+)*(?:abhishek(?:\s+kumar)?|he|owner|boss)\W*$", re.IGNORECASE)
 WHO_HE_IS = "Abhishek is the person I take calls for. I'm his AI assistant. I can check when he is free, or take a message for him."
 
@@ -152,7 +154,9 @@ def hear_owner_name(text: str) -> str:
         word = m[2]
         close = max(difflib.SequenceMatcher(None, word.lower(), name).ratio() for name in OWNER_NAMES)
         return f"{m[1]}Abhishek" if word[0].isupper() and close >= 0.6 else m[0]
-    return NAMED_PERSON.sub(fix, text)
+    def join(m: re.Match) -> str:  # "Who is a pishak?"
+        return f"{m[1]}Abhishek" if difflib.SequenceMatcher(None, f"a{m[2].lower()}", "abhishek").ratio() >= 0.65 else m[0]
+    return SPLIT_NAME.sub(join, NAMED_PERSON.sub(fix, text))
 
 
 def _is_small_talk(query_lower: str) -> bool:
@@ -688,6 +692,7 @@ def response_agent_node(state: AgentState) -> Dict[str, Any]:
     if (profile := state.get("profile_answer")):
         cited = state.get("sources_used", [])
         if not profile["complete"] and _usable_key(settings.GEMINI_API_KEY):
+            audit_trail.append(ASKED_GEMINI)
             llm_reply = _generate_in_time(4.0, query, evidence_summary, settings.GEMINI_API_KEY, chat_history=state.get("chat_history", []))
             ok, clean_reply, cited_by_llm = validate_and_strip_citations(llm_reply, evidence_refs)
             if ok:
@@ -723,6 +728,7 @@ def response_agent_node(state: AgentState) -> Dict[str, Any]:
     enough = check.get("result") and not state.get("needs_gmail") and not MORE_THAN_FREE_OR_BUSY.search(q)
     gemini_key = settings.GEMINI_API_KEY
     if _usable_key(gemini_key) and not enough:
+        audit_trail.append(ASKED_GEMINI)
         # A calendar check already has a complete answer, so there is no reason to wait long for a nicer one
         llm_reply = _generate_in_time(3.0 if check.get("result") else 6.0, query, evidence_summary, gemini_key, chat_history=state.get("chat_history", []))
         if llm_reply:

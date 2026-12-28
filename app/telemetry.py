@@ -2,7 +2,7 @@ import time
 from contextlib import contextmanager
 from typing import Any, Dict, List
 
-LATENCY_BUCKETS = ("agent_execution", "full_answer")
+LATENCY_BUCKETS = ("agent_execution", "full_answer", "last_word_to_answer")
 
 
 class MetricsCollector:

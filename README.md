@@ -115,12 +115,21 @@ python -m phone_assistant --answer always   answers every call right away
 python -m phone_assistant --answer ask      answers only when you press A
 python -m phone_assistant --answer phone    your phone's auto answer picks up, and the assistant talks
 python -m phone_assistant --try             talk to it with the laptop's microphone, without a phone call
+python -m phone_assistant --times           shows how fast it has answered so far
 python -m phone_assistant --fix-microphone  puts your own microphone back, if it stayed on VB-CABLE
 ```
 
 While the phone rings, press **A** to hand the call over or **M** to take it yourself. Rejecting a call on the phone ends it, so use **A** instead. The first run downloads about 530 MB of speech models. `python scripts/check_call_audio.py` checks the call sound.
 
 Callers never hear about emails that contain codes, passwords or banking details.
+
+### How Fast It Answers
+
+The time runs from the caller's last word to the first sound of the answer on this PC. The caller hears it a little later, because of Bluetooth and the phone network. Every answer is timed in `logs/answer_times.csv`, and `python -m phone_assistant --times` sums it up, with real calls apart from practice.
+
+The work starts 0.16 seconds into a pause, before it is certain that the caller has finished: the words are written down, the agents are asked, and the first words of the answer are turned into voice. If the caller goes on, that answer is dropped and the whole question is asked again. A question that sounds complete is answered after about 0.55 seconds of silence, other sentences after 0.75, and one that stops at a word such as "on" or "about" after 1 second.
+
+Questions that need Gemini, such as most email questions, take longer.
 
 ### Answers from Your Resume and Portfolio
 

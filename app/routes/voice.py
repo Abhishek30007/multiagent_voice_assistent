@@ -13,6 +13,7 @@ from app.config import logger
 from app.db import AsyncSessionLocal, get_db
 from app.routes.core import get_or_create_owner_user
 from app.schemas import APIResponse
+from app.telemetry import metrics_collector
 from app.voice.session import CallSession
 
 router = APIRouter()
@@ -58,6 +59,8 @@ def _turn_payload(call_id: str, session: CallSession, res: Dict[str, Any]) -> Di
         "evidence_used": res["evidence_used"],
         "caller_message": res.get("caller_message"),
         "audit_trail": res.get("audit_trail", []),
+        "route": res.get("route"),
+        "gemini": res.get("gemini", False),
         "is_safe": res.get("is_safe", True),
         "interrupted": res.get("interrupted", False),
         "interruption_count": session.interruption_count,
@@ -139,12 +142,19 @@ async def voice_stream_websocket(websocket: WebSocket, call_id: str):
                 text = (data.get("text") or "").strip()
                 if not text:
                     continue
-                if (active_task and not active_task.done()) or data.get("spoken_text"):
+                if data.get("replaces"):
+                    _cancel(active_task)
+                    await session.forget_last_turn()
+                elif (active_task and not active_task.done()) or data.get("spoken_text"):
                     _cancel(active_task)
                     await websocket.send_json({"type": "interrupted", **(await session.handle_barge_in(data.get("spoken_text")))})
+                session.remember_before_turn()
                 turn_seq += 1
                 await websocket.send_json({"type": "turn_started", "turn_seq": turn_seq})
                 active_task = asyncio.create_task(_run_turn(text, turn_seq))
+            elif kind == "timing":
+                if isinstance(data.get("answer_ms"), (int, float)):
+                    metrics_collector.record_latency("last_word_to_answer", float(data["answer_ms"]))
             elif kind == "end_call":
                 _cancel(active_task)
                 await _end_and_save(call_id)

@@ -47,6 +47,12 @@ async def test_message_said_in_one_go(call):
 
 
 @pytest.mark.asyncio
+async def test_message_after_a_pause_and_a_misheard_name(call):
+    assert '"I will call him on Monday"' in await call("Can you take a message that? I will call him on Monday.")
+    assert await call("Who is a pishak?") == nodes.WHO_HE_IS
+
+
+@pytest.mark.asyncio
 async def test_message_after_asking_for_it_is_saved_with_the_call(call, db_session):
     assert await call("Can you take a message for him?") == nodes.ASK_FOR_MESSAGE
     assert "call me back tomorrow at 5" in await call("Please call me back tomorrow at 5")
