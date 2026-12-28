@@ -2,11 +2,13 @@
 import asyncio
 import os
 import re
+import time
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 
 import psutil
 import uiautomation as ui
+from comtypes import COMError
 
 from phone_assistant.windows_audio import OUTPUT, carries_phone_call, devices, sessions
 
@@ -22,6 +24,8 @@ END_BUTTON_ID = "MiniEndButton"
 MAIN_WINDOW_BUTTON_ID = "ConnectivityCardOpenButton"
 MAX_DEPTH = 14
 DIAL_PAD_DEPTH = 30
+LOOKS = 3
+TROUBLE_AFTER = 10  # failed looks in a row
 INVISIBLE = re.compile(r"[\u200e\u200f\u2066-\u2069\u202a-\u202e]")
 
 
@@ -65,23 +69,29 @@ def phone_windows() -> list:
     """Phone Link's own windows, plus Windows notifications that come from Phone Link."""
     result = []
     for window in ui.GetRootControl().GetChildren():
-        process = _process_name(window.ProcessId)
-        if process in PHONE_LINK_PROCESSES:
-            result.append(_read(window))
-        elif process.startswith("shell") or (window.Name or "").lower() == "new notification":
-            notice = _read(window)
-            # Teams, WhatsApp and others also show "Accept" here, so the sender must be Phone Link.
-            if any("phone link" in text.lower() for text in [notice.title, *notice.texts, *(b[0] for b in notice.buttons)]):
-                result.append(notice)
+        try:
+            process = _process_name(window.ProcessId)
+            if process in PHONE_LINK_PROCESSES:
+                result.append(_read(window))
+            elif process.startswith("shell") or (window.Name or "").lower() == "new notification":
+                notice = _read(window)
+                # Teams, WhatsApp and others also show "Accept" here, so the sender must be Phone Link.
+                if any("phone link" in text.lower() for text in [notice.title, *notice.texts, *(b[0] for b in notice.buttons)]):
+                    result.append(notice)
+        except COMError:  # this window closed while it was being read
+            continue
     return result
 
 
 def press(button) -> None:
-    pattern = button.GetInvokePattern()
-    if pattern:
-        pattern.Invoke()
-    else:
-        button.Click(simulateMove=False)
+    try:
+        pattern = button.GetInvokePattern()
+        if pattern:
+            pattern.Invoke()
+        else:
+            button.Click(simulateMove=False)
+    except COMError:  # the window often closes because of the press; pressing twice could place a second call
+        pass
 
 
 NOT_THE_CALLER = re.compile(r"phone link|incoming|call|mobile|via|accept|decline|notification|^\d{1,2}:\d{2}", re.I)
@@ -148,6 +158,7 @@ class PhoneControl:
     """Windows ties its accessibility and sound objects to one thread, so all phone work happens on this one."""
 
     def __init__(self):
+        self._failures = 0
         self._thread = ThreadPoolExecutor(1, thread_name_prefix="phone", initializer=self._prepare)
 
     def _prepare(self):
@@ -156,23 +167,39 @@ class PhoneControl:
     async def do(self, work, *args):
         return await asyncio.get_running_loop().run_in_executor(self._thread, work, *args)
 
+    async def look(self, work, otherwise=None):
+        """Windows fails now and then while calls and windows open or close. Looks again, and then says `otherwise`."""
+        def tries():
+            for _ in range(LOOKS):
+                try:
+                    found = work()
+                    self._failures = 0
+                    return found
+                except COMError:
+                    time.sleep(0.2)
+            self._failures += 1
+            if self._failures == TROUBLE_AFTER:
+                print("   Windows doesn't let me see Phone Link any more. If calls are missed, press Ctrl+C and start me again.")
+            return otherwise
+        return await self.do(tries)
+
     async def ringing(self) -> str | None:
         """The caller's name or number while the phone rings, else None."""
         def look():
             window = next((w for w in phone_windows() if w.accept_button), None)
             return caller_name(window) if window else None
-        return await self.do(look)
+        return await self.look(look)
 
     async def picked_up(self) -> bool:
-        return await self.do(lambda: in_call(phone_windows()))
+        return await self.look(lambda: in_call(phone_windows()), False)
 
     async def sound_is_open(self) -> bool:
-        return await self.do(phone_sound_is_open)
+        return await self.look(phone_sound_is_open, False)
 
     async def connected(self) -> bool:
         """The sound can stop for a moment when the phone changes from ringing to talking, so look twice."""
         for wait in (1.0, 0):
-            if await self.do(lambda: phone_sound_is_open() or in_call(phone_windows())):
+            if await self.look(lambda: phone_sound_is_open() or in_call(phone_windows()), False):
                 return True
             await asyncio.sleep(wait)
         return False
@@ -187,21 +214,21 @@ class PhoneControl:
             if button:
                 press(button)
             return button is not None
-        return await self.do(go)
+        return await self.look(go, False)
 
     async def calling(self) -> bool:
         """True from the moment the phone dials until the call is over."""
-        return await self.do(lambda: in_call(phone_windows()) or phone_sound_is_open())
+        return await self.look(lambda: in_call(phone_windows()) or phone_sound_is_open(), False)
 
     async def call_timer(self) -> str | None:
-        return await self.do(lambda: running_call_timer(phone_windows()))
+        return await self.look(lambda: running_call_timer(phone_windows()))
 
     async def answer(self) -> None:
         def go():
             window = next((w for w in phone_windows() if w.accept_button), None)
             if window:
                 press(window.accept_button)
-        await self.do(go)
+        await self.look(go)
 
     async def hang_up(self) -> bool:
         """False when Phone Link shows no End button, so only the caller or the phone can end the call."""
@@ -210,4 +237,4 @@ class PhoneControl:
             if window:
                 press(window.end_button)
             return window is not None
-        return await self.do(go)
+        return await self.look(go, False)

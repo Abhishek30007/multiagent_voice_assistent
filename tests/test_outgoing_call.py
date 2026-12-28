@@ -162,6 +162,10 @@ async def test_asks_for_help_when_the_call_button_is_not_found(monkeypatch):
     assert reports[-1]["detail"] == "Phone Link did not start the call"
 
 
+class FakeCOMError(Exception):
+    """Stands in for comtypes.COMError."""
+
+
 class Control:
     ProcessId = 1
     AutomationId = ""
@@ -190,7 +194,7 @@ def phone_link(monkeypatch):
             yield from walk(child, maxDepth)
 
     ui = types.SimpleNamespace(Logger=types.SimpleNamespace(), WalkControl=walk, ControlsAreSame=lambda a, b: a is b)
-    fakes = {"uiautomation": ui, "psutil": MagicMock(), "phone_assistant.windows_audio": MagicMock()}
+    fakes = {"uiautomation": ui, "comtypes": types.SimpleNamespace(COMError=FakeCOMError), "psutil": MagicMock(), "phone_assistant.windows_audio": MagicMock()}
     for name, module in fakes.items():
         monkeypatch.setitem(sys.modules, name, module)
     monkeypatch.delitem(sys.modules, "phone_assistant.phone_link", raising=False)
@@ -223,3 +227,51 @@ def test_reads_the_timer_of_the_call_window(phone_link):
     window = module.PhoneWindow("Call on PC", ["Papa", "00:07 - Call on PC"], [("End", "MiniEndButton", object())])
     assert module.running_call_timer([window]) == "00:07"
     assert module.running_call_timer([module.PhoneWindow("Phone Link", ["10:32"], [])]) is None
+
+
+class Vanished(Control):
+    @property
+    def ProcessId(self):
+        raise FakeCOMError("Catastrophic failure")
+
+
+@pytest.mark.asyncio
+async def test_a_window_that_closes_while_being_read_is_skipped(phone_link):
+    module, show = phone_link
+    call = Control("Window", "Call on PC", children=[Control("Button", "End")])
+    module.phone_sound_is_open = lambda: False
+    module.ui.UIAutomationInitializerInThread = lambda: None
+    show(Vanished("Window"), call)
+    assert await module.PhoneControl().calling()
+
+
+@pytest.mark.asyncio
+async def test_windows_errors_never_stop_the_assistant(phone_link, monkeypatch, capsys):
+    module, _ = phone_link
+    monkeypatch.setattr(module, "time", types.SimpleNamespace(sleep=lambda s: None))
+    module.ui.UIAutomationInitializerInThread = lambda: None
+    phone, looks = module.PhoneControl(), []
+
+    def fails_once():
+        looks.append(1)
+        if len(looks) == 1:
+            raise FakeCOMError("An event was unable to invoke any of the subscribers")
+        return "Papa"
+
+    def fails():
+        raise FakeCOMError("Catastrophic failure")
+
+    assert await phone.look(fails_once) == "Papa"
+    for _ in range(module.TROUBLE_AFTER):
+        assert await phone.look(fails, False) is False
+    assert "start me again" in capsys.readouterr().out
+
+
+def test_pressing_a_button_that_closes_its_window_is_no_error(phone_link):
+    module, _ = phone_link
+
+    class Closing:
+        def GetInvokePattern(self):
+            raise FakeCOMError("gone")
+
+    module.press(Closing())

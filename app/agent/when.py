@@ -76,9 +76,28 @@ class UnclearDate(ValueError):
     """The caller named a date that does not exist, such as 31 February."""
 
 
+HOURS = {w: i for i, w in enumerate("one two three four five six seven eight nine ten eleven twelve".split(), 1)}
+SPOKEN_MINUTES = {"fifteen": 15, "thirty": 30, "forty five": 45, "forty-five": 45}
+_SPOKEN = rf"({_alternatives(HOURS)})(?:\s+({_alternatives(SPOKEN_MINUTES)}))?"
+# "nine pm", "at nine", "from three to five pm". A number word anywhere else, as in "one meeting", is not a time.
+SPOKEN_TIMES = (
+    re.compile(rf"\b(?P<before>){_SPOKEN}(?=\s*(?:am|pm|o'?\s?clock)\b)"),
+    re.compile(rf"\b(?P<before>(?:at|by|around)\s+){_SPOKEN}(?=\s*(?:$|[?.,]|(?:to|till|until|today|tomorrow|tonight|yesterday|on|in the)\b))"),
+    re.compile(rf"\b(?P<before>(?:from|between)\s+){_SPOKEN}(?=\s+(?:to|and|till|until)\s+\d)"),
+)
+
+
+def _digits(m: re.Match) -> str:
+    minutes = f":{SPOKEN_MINUTES[m[3]]}" if m[3] else ""
+    return f"{m['before']}{HOURS[m[2]]}{minutes}"
+
+
 def _normalize(query: str) -> str:
     q = query.lower().replace("’", "'")
     q = re.sub(r"\b([ap])\.\s?m\b\.?", r"\1m", q)
+    q = re.sub(r"\b(?:uh|um|hmm|er)\b[\s,.]*", "", q)
+    for pattern in SPOKEN_TIMES:
+        q = pattern.sub(_digits, q)
     return re.sub(r"\b(?:12\s+)?noon\b", "12 pm", q)
 
 
