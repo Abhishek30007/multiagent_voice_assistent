@@ -129,7 +129,9 @@ NEVER_MIND = re.compile(r"^(?:no|nope|nothing|never ?mind|forget it|cancel|leave
 
 
 def _topic_words(query: str) -> List[str]:
-    return [w for w in re.findall(r"[a-z0-9]{3,}", query.lower()) if w not in GMAIL_STOP_WORDS and w not in EMAIL_WORDS_WITHOUT_TOPIC]
+    q = re.sub(r"\blast (?:spring|summer|autumn|winter|year|month)\b", " ", query.lower())  # when, not what
+    q = re.sub(r"\bnewsletters?\b", "newsletter digest weekly", q)
+    return [w for w in re.findall(r"[a-z0-9]{3,}", q) if w not in GMAIL_STOP_WORDS and w not in EMAIL_WORDS_WITHOUT_TOPIC]
 
 
 def _stem(word: str) -> str:
@@ -148,6 +150,12 @@ def email_match(query: str, mail: Dict[str, Any]) -> int:
         if sender and not any(map(has, sender)):
             return 0
     return sum(map(has, set(_topic_words(query))))
+
+
+def event_match(terms: List[str], event: Dict[str, Any]) -> int:
+    """How many of the caller's words are in the name of this event."""
+    name = str(event.get("summary") or "").lower()
+    return sum(bool(re.search(rf"\b{re.escape(_stem(word))}", name)) for word in set(terms))
 
 
 def is_private_email(record: Dict[str, Any]) -> bool:
@@ -198,6 +206,8 @@ def hear_owner_name(text: str) -> str:
 
 def _is_small_talk(query_lower: str) -> bool:
     words = re.findall(r"[a-z']+", query_lower)
+    if re.search(r"\bthank(?:s| you)\b", query_lower):  # "Okay, thanks a lot for your help"
+        words = [w for w in words if w not in ("a", "lot", "for", "the", "help", "information", "bye", "goodbye", "that's", "all")]
     return bool(words) and all(w in FILLERS or w in ("ok", "uh", "um", "oh", "ah", "no", "so", "it", "i") for w in words)
 
 
@@ -254,6 +264,16 @@ def supervisor_node(state: AgentState) -> Dict[str, Any]:
     }
 
 
+async def _is_an_event(session, config: RunnableConfig, query: str) -> bool:
+    """ "What time is the project review?" is about an event with that name, not about the projects on the resume."""
+    words = _topic_words(query)
+    if len(words) < 2:
+        return False
+    start, end = _search_window(None)
+    events = await search_calendar_records(session, config.get("configurable", {}).get("user_id", 1), start, end, [_stem(w) for w in words], limit=None)
+    return any(event_match(words, e) >= 2 for e in events)
+
+
 async def _emails_know_better(session, config: RunnableConfig, query: str, facts: List[Dict[str, Any]]) -> bool:
     """ "When does the summer internship start?" can be about an offer in the emails, not the internship on the resume."""
     words = _topic_words(query)
@@ -280,6 +300,8 @@ async def profile_agent_node(state: AgentState, config: RunnableConfig) -> Dict[
                 facts = await get_profile_facts(fallback)
         answer = answer_from_profile(query, replies, facts)
         if answer and not answer.certain and session and await _emails_know_better(session, config, query, answer.facts):
+            answer = None
+        if answer and not answer.named and session and await _is_an_event(session, config, query):
             answer = None
     except Exception as e:
         logger.error(f"Profile Agent retrieval error: {e}")
@@ -457,7 +479,10 @@ async def calendar_agent_node(state: AgentState, config: RunnableConfig) -> Dict
             return recs
         if not terms and not asks_schedule:
             return []
-        recs = await search_calendar_records(s, user_id, start_w, end_w, terms or None, limit=5)
+        recs = await search_calendar_records(s, user_id, start_w, end_w, terms or None, limit=None if terms else 5)
+        if recs and terms:  # "The interview with Nimbus Labs" is not the mock interview
+            best = max(event_match(terms, r) for r in recs)
+            recs = [r for r in recs if event_match(terms, r) == best][:5]
         # Keyword miss ho toh poori window ke events le lo (availability check ke liye)
         if not recs and terms and asks_schedule:
             recs = await search_calendar_records(s, user_id, start_w, end_w, None, limit=5)

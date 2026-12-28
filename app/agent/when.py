@@ -37,7 +37,7 @@ WEEKDAY = re.compile(
     rf"|(?P<full>{_alternatives(n.lower() for n in calendar.day_name)}))\b"
 )
 IN_DAYS = re.compile(r"\bin\s+(\d{1,2})\s+days?\b")
-RELATIVE = re.compile(r"\b(day after tomorrow|day before yesterday|day after yesterday|tomorrow|yesterday|today|tonight|(?:this|next) week|last night)\b")
+RELATIVE = re.compile(r"\b(day after tomorrow|day before yesterday|day after yesterday|tomorrow|yesterday|today|tonight|(?:this |next |last |the )?weekend|(?:this|next) week|last night)\b")
 RELATIVE_OFFSET = {"day after tomorrow": 2, "tomorrow": 1, "today": 0, "tonight": 0, "yesterday": -1, "last night": -1, "day before yesterday": -2,
                    "day after yesterday": -2}  # callers say this when they mean two days ago
 
@@ -141,7 +141,11 @@ def _find_days(q: str, today: datetime.date, past: bool = False) -> Tuple[Option
 
     if m := RELATIVE.search(q):
         word = m[1]
-        if word.endswith("week"):
+        if word.endswith("weekend"):
+            weeks = {"next": 7, "last": -7}.get(word.split()[0], 0)  # on a Monday, "next weekend" is not the coming one
+            saturday = today + (5 - today.weekday() + weeks) * DAY
+            days = (saturday, saturday + DAY)
+        elif word.endswith("week"):
             monday = today - today.weekday() * DAY
             days = (today, monday + 6 * DAY) if word.startswith("this") else (monday + 7 * DAY, monday + 13 * DAY)
         else:

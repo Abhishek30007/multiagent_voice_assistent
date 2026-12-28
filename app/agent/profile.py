@@ -52,6 +52,7 @@ class ProfileAnswer:
     text: str
     facts: List[Dict[str, Any]] = field(default_factory=list)
     certain: bool = True  # False when only a general word such as "internship" pointed here
+    named: bool = False  # the caller said the name of a project, job or skill
     complete: bool = True  # False when Gemini could word a better answer from the facts
 
 
@@ -101,16 +102,17 @@ def _talked_about(replies: List[str], facts: List[Dict[str, Any]]) -> List[Dict[
 
 def _about_one(query: str, fact: Dict[str, Any], replies: List[str]) -> ProfileAnswer:
     if ASKS_TECH.search(query) and fact["tech"]:
-        return ProfileAnswer(f"For {fact['title']}, Abhishek used {_and(fact['tech'][:7])}.", [fact])
+        return ProfileAnswer(f"For {fact['title']}, Abhishek used {_and(fact['tech'][:7])}.", [fact], named=True)
     just_said = bool(replies) and fact["spoken"] in replies[0]
     text = fact["spoken"]
-    if fact["details"] and (just_said or ASKS_MORE.search(query) or re.search(r"\bhow\b", query, re.IGNORECASE)):
+    if fact["details"] and (just_said or ASKS_MORE.search(query) or re.search(r"\bhow\b(?! long)", query, re.IGNORECASE)):
         unsaid = [d for d in fact["details"] if not any(d in r for r in replies)]
         if unsaid:
-            text = " ".join(unsaid[:2])
+            told = any(fact["spoken"] in r for r in replies) or not ASKS_MORE.search(query)
+            text = " ".join(unsaid[:2] if told else [fact["spoken"], unsaid[0]])  # "Explain X" starts with what X is
         elif ASKS_MORE.search(query):
             text = f"That is all I know about {fact['title']}. I can take a message for Abhishek if you'd like to hear more."
-    return ProfileAnswer(text, [fact], complete=not NEEDS_THOUGHT.search(query))
+    return ProfileAnswer(text, [fact], named=True, complete=not NEEDS_THOUGHT.search(query))
 
 
 def answer_from_profile(query: str, replies: List[str], facts: List[Dict[str, Any]]) -> Optional[ProfileAnswer]:
@@ -121,7 +123,7 @@ def answer_from_profile(query: str, replies: List[str], facts: List[Dict[str, An
     if named := _named(query, facts):
         if len(named) == 1:
             return _about_one(query, named[0], replies)
-        return ProfileAnswer(" ".join(f["spoken"] for f in named[:2]), named, complete=False)
+        return ProfileAnswer(" ".join(f["spoken"] for f in named[:2]), named, named=True, complete=False)
 
     projects = [f for f in facts if f["section"] == "project"]
     at_work = [f for f in facts if f["section"] == "experience" and f["tech"]]  # projects built in a job
@@ -148,7 +150,7 @@ def answer_from_profile(query: str, replies: List[str], facts: List[Dict[str, An
         text = f"Yes, Abhishek knows {skill}."
         if used_in:
             text += f" He used it in {_and([f['title'] for f in used_in[:3]])}."
-        return ProfileAnswer(text, used_in or [f for f in facts if f["section"] == "skills"], complete=not NEEDS_THOUGHT.search(query))
+        return ProfileAnswer(text, used_in or [f for f in facts if f["section"] == "skills"], named=True, complete=not NEEDS_THOUGHT.search(query))
     if ASKS_ONE_SKILL.search(query) and sections in ([], ["experience"]):
         return ProfileAnswer(NOT_IN_PROFILE)
 
