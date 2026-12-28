@@ -56,6 +56,12 @@ export interface CallLog {
   evidence_sources: SourceRef[];
 }
 
+export interface OutgoingState {
+  assistant_online: boolean;
+  assistant_busy: boolean;
+  call: { id: string; number: string; status: 'requested' | 'dialling' | 'ringing' | 'talking' | 'ended'; detail: string; lines: string[] } | null;
+}
+
 export interface MetricsSummary {
   total_calls: number;
   failed_calls: number;
@@ -120,6 +126,9 @@ const postJson = <T>(path: string, body: unknown) =>
     body: JSON.stringify(body),
   });
 
+// Other websites can't send this header, so they can't make the phone dial.
+const LAPTOP = { 'X-Laptop': '1' };
+
 export const api = {
   getHealth: () => req<HealthStatus>(`${BASE}/health`),
   getAuthStatus: async () => (await req<{ data: AuthStatus }>(`${BASE}/auth/google/status`)).data,
@@ -142,6 +151,15 @@ export const api = {
 
   getCallHistory: (page = 1) =>
     req<{ items: CallLog[]; total: number; page: number; total_pages: number }>(`${BASE}/calls/history?page=${page}&limit=20`),
+
+  getOutgoingCall: () => req<OutgoingState>(`${BASE}/calls/outgoing`, { headers: LAPTOP }),
+  placeCall: (number: string) =>
+    req<OutgoingState>(`${BASE}/calls/outgoing`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', ...LAPTOP },
+      body: JSON.stringify({ number }),
+    }),
+  hangUpOutgoingCall: () => req<OutgoingState>(`${BASE}/calls/outgoing/hang_up`, { method: 'POST', headers: LAPTOP }),
 
   getMetrics: async () => (await req<{ data: MetricsSummary }>(`${BASE}/metrics/dashboard`)).data,
   getTopology: () => req<AgentTopology>(`${BASE}/agent/topology`),

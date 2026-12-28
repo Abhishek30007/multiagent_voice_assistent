@@ -241,6 +241,7 @@ erDiagram
 | `/api/v1/agent/query`, `/topology` | `POST` / `GET` | Direct LangGraph query execution & node metadata |
 | `/api/v1/voice/ws/{call_id}` | `WebSocket` | Full-duplex voice session with real-time barge-in |
 | `/api/v1/voice/simulate_turn`, `/barge_in`, `/end_call` | `POST` | HTTP turn simulator, manual barge-in, call wrap-up |
+| `/api/v1/calls/outgoing`, `/hang_up`, `/next`, `/{id}/update` | `GET` / `POST` | Calls placed from the dashboard. `phone_assistant` polls `/next` and dials. Refused on the public link. |
 | `/api/v1/calls/history`, `/api/v1/metrics/dashboard` | `GET` | Call audit ledger and runtime metrics summary |
 
 ---

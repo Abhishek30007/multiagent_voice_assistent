@@ -1,5 +1,6 @@
 """Reads and presses the call buttons of Windows Phone Link."""
 import asyncio
+import os
 import re
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
@@ -15,9 +16,12 @@ ui.Logger.Write = staticmethod(lambda *args, **kwargs: None)
 PHONE_LINK_PROCESSES = {"phoneexperiencehost.exe", "callingshellapp.exe", "yourphone.exe"}
 ACCEPT = re.compile(r"^(accept|answer)\b", re.I)
 HANG_UP = re.compile(r"^(end call|hang up|end)\b", re.I)
+CALL = re.compile(r"^(call|dial)$", re.I)
+TIMER = re.compile(r"\b\d{1,2}:\d{2}(?::\d{2})?\b")
 END_BUTTON_ID = "MiniEndButton"
 MAIN_WINDOW_BUTTON_ID = "ConnectivityCardOpenButton"
 MAX_DEPTH = 14
+DIAL_PAD_DEPTH = 30
 INVISIBLE = re.compile(r"[\u200e\u200f\u2066-\u2069\u202a-\u202e]")
 
 
@@ -102,6 +106,44 @@ def phone_sound_is_open() -> bool:
     return any(carries_phone_call(s) for d in devices(OUTPUT) for s in sessions(d))
 
 
+def running_call_timer(windows: list) -> str | None:
+    """The time that Phone Link shows next to the End button."""
+    shown = (TIMER.search(text) for w in windows if w.end_button and not w.accept_button for text in [w.title, *w.texts])
+    return next((found[0] for found in shown if found), None)
+
+
+def _shows_number(control, number: str) -> bool:
+    texts = [control.Name or ""]
+    if control.ControlTypeName == "EditControl" and (pattern := control.GetValuePattern()):
+        texts.append(pattern.Value or "")
+    return any(re.sub(r"\D", "", text).endswith(re.sub(r"\D", "", number)[-10:]) for text in texts)
+
+
+def _call_buttons(area) -> list:
+    return [c for c, _ in ui.WalkControl(area, maxDepth=DIAL_PAD_DEPTH)
+            if c.ControlTypeName == "ButtonControl" and CALL.match(INVISIBLE.sub("", c.Name or "").strip()) and c.IsEnabled]
+
+
+def find_call_button(number: str):
+    """The Call button that belongs to `number`. Phone Link also lists other people, and they must never be called."""
+    for window in ui.GetRootControl().GetChildren():
+        if _process_name(window.ProcessId) not in PHONE_LINK_PROCESSES:
+            continue
+        shown = [c for c, _ in ui.WalkControl(window, maxDepth=DIAL_PAD_DEPTH) if _shows_number(c, number)]
+        typed = [c for c in shown if c.ControlTypeName == "EditControl"]
+        for area in typed or shown:
+            # Go outwards from the number until a Call button is in reach. Two at once would be a guess.
+            while area:
+                if buttons := _call_buttons(area):
+                    if len(buttons) == 1:
+                        return buttons[0]
+                    break
+                if ui.ControlsAreSame(area, window):
+                    break
+                area = area.GetParentControl()
+    return None
+
+
 class PhoneControl:
     """Windows ties its accessibility and sound objects to one thread, so all phone work happens on this one."""
 
@@ -134,6 +176,25 @@ class PhoneControl:
                 return True
             await asyncio.sleep(wait)
         return False
+
+    async def dial(self, number: str) -> None:
+        """Opens Phone Link with the number filled in. press_call() starts the call."""
+        await self.do(os.startfile, f"tel:{number}")
+
+    async def press_call(self, number: str) -> bool:
+        def go():
+            button = find_call_button(number)
+            if button:
+                press(button)
+            return button is not None
+        return await self.do(go)
+
+    async def calling(self) -> bool:
+        """True from the moment the phone dials until the call is over."""
+        return await self.do(lambda: in_call(phone_windows()) or phone_sound_is_open())
+
+    async def call_timer(self) -> str | None:
+        return await self.do(lambda: running_call_timer(phone_windows()))
 
     async def answer(self) -> None:
         def go():

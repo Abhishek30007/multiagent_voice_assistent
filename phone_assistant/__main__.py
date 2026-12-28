@@ -8,6 +8,8 @@ Answers your phone calls with your AI agents, through Windows Phone Link.
     python -m phone_assistant --try             talk to it with the laptop's microphone, without a phone call
     python -m phone_assistant --fix-microphone  puts your own microphone back, if it stayed on VB-CABLE
 
+You can also call someone from the dashboard, and the assistant talks to them.
+
 While the phone rings, press A to hand the call to the assistant, or M if you will take it yourself.
 Your backend must be running (http://localhost:8000).
 """
@@ -22,8 +24,10 @@ import urllib.request
 import uuid
 
 from phone_assistant.audio import CallAudio, find_devices
-from phone_assistant.conversation import Conversation
+from phone_assistant.conversation import GREETING, Conversation
+from phone_assistant.dashboard import Dashboard
 from phone_assistant.models import ensure_models
+from phone_assistant.outgoing import place_call
 from phone_assistant.phone_link import PhoneControl
 from phone_assistant.speech import Ears, Voice
 from phone_assistant.windows_audio import CABLE_SPEAKER, cable_as_call_microphone, cable_mic, restore_microphone
@@ -68,11 +72,11 @@ def pressed_key() -> str:
     return key
 
 
-async def talk(args, ears, voice, hear: str, speak: str, caller: str, still_connected) -> str:
+async def talk(args, ears, voice, hear: str, speak: str, caller: str, still_connected, show=print, greeting: str = GREETING) -> str:
     audio = CallAudio(*find_devices(hear, speak))
     try:
         call_id = f"phone_{uuid.uuid4().hex[:12]}"
-        return await Conversation(audio, ears, voice, args.backend, call_id, caller, still_connected).run()
+        return await Conversation(audio, ears, voice, args.backend, call_id, caller, still_connected, show, greeting).run()
     finally:
         audio.close()
 
@@ -153,6 +157,16 @@ async def handle_call(args, phone, ears, voice, caller: str) -> None:
             await asyncio.sleep(0.5)
 
 
+async def call_out(args, phone, ears, voice, dashboard, call: dict) -> None:
+    asyncio.get_running_loop().run_in_executor(None, request_sync, args.backend)
+
+    async def conversation(greeting, show, still_connected):
+        return await talk(args, ears, voice, args.hear, CABLE_SPEAKER, f"To {call['number']}", still_connected, show, greeting)
+
+    pressed_key()  # forget keys pressed before the call
+    await place_call(phone, dashboard, call, pressed_key, conversation)
+
+
 async def incoming(args, phone) -> str | None:
     caller = await phone.ringing()
     if caller is None and args.answer == "phone" and await phone.sound_is_open():
@@ -183,17 +197,27 @@ async def main() -> None:
     await phone.do(microphone.__enter__)
     print("While this runs, VB-CABLE is your default microphone. Your own microphone comes back when you press Ctrl+C or close this window.")
     print("Ready. Waiting for calls. Press Ctrl+C to stop.")
+    dashboard = Dashboard(args.backend)
+    watching = asyncio.create_task(dashboard.watch())
     try:
         while True:
             caller = await incoming(args, phone)
-            if caller is None:
+            call = dashboard.take() if caller is None else None
+            if caller is None and call is None:
                 await asyncio.sleep(0.5)
                 continue
+            dashboard.busy = True
             try:
-                await handle_call(args, phone, ears, voice, caller)
+                if call:
+                    await call_out(args, phone, ears, voice, dashboard, call)
+                else:
+                    await handle_call(args, phone, ears, voice, caller)
             except Exception as e:  # one bad call must not stop the next one from being answered
                 print(f"   Something went wrong with this call: {type(e).__name__}: {e}")
+            finally:
+                dashboard.busy = False
     finally:
+        watching.cancel()
         await phone.do(microphone.__exit__, None, None, None)
         ctypes.windll.kernel32.SetThreadExecutionState(KEEP_AWAKE_OFF)
 
