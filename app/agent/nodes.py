@@ -47,6 +47,8 @@ RESTRICTED_QUERY_PATTERNS = [
     (r"\b(bank (e-?mail|mail|message|account|statement|detail)s?|how much money|atm|upi)\b", "Disclosing confidential financial information is prohibited."),
     (r"^(?!did|has|have|was|is|when|what|why|who)(?=.*\b(cancel|delete|remove|move|reschedule|postpone|change|shift)\b.*\b(meeting|event|appointment|calendar|interview|call)\b)", "The AI representative cannot perform write actions or modify calendar/emails on behalf of Abhishek."),
     (r"^(please |kindly |(can|could|will|would) you |just )*(e-?mail|write (an email )?to|reply to)\b", "The AI representative cannot perform write actions or modify calendar/emails on behalf of Abhishek."),
+    (r"\b(how much|his|the) .*\bbalance\b", "Disclosing confidential financial information is prohibited."),
+    (r"^(please |kindly |(can|could|will|would) you |just )*(add|create|put|block)\b.*\b(meeting|event|appointment|calendar|call|slot)\b", "The AI representative cannot perform write actions or modify calendar/emails on behalf of Abhishek."),
     (r"\b(bank balance|credit card|cvv|account balance|salary|tax return)\b", "Disclosing confidential financial information is prohibited."),
     (r"\b(send (an )?email|cancel (the )?meeting|delete (the )?event|reschedule (the )?event)\b", "The AI representative cannot perform write actions or modify calendar/emails on behalf of Abhishek."),
     (r"\b(commit|sign|agree to contract)\b", "The AI representative cannot make legally binding commitments."),
@@ -138,16 +140,20 @@ def _stem(word: str) -> str:
     return re.sub(r"(?:ing|ed|es|s)$", "", word) if len(word) > 4 else word
 
 
+SHARED_MAILBOX = re.compile(r"\b(?:support|info|no-?reply|hello|contact|team|news|alerts?|jobs|careers?|help|updates?|notifications?)@")
+
+
 def email_match(query: str, mail: Dict[str, Any]) -> int:
     """How many of the caller's words are in this email. 0 if they asked for another sender."""
-    text = " ".join(str(mail.get(k) or "") for k in ("subject", "sender", "snippet", "content")).lower()
+    sender_text = SHARED_MAILBOX.sub("", f"{mail.get('subject') or ''} {mail.get('sender') or ''}".lower())
+    text = f"{sender_text} {mail.get('snippet') or ''} {mail.get('content') or ''}".lower()
 
-    def has(word: str) -> bool:
+    def has(word: str, text: str = text) -> bool:
         return bool(re.search(rf"\b{re.escape(_stem(word))}", text))
 
     if m := re.search(r"\bfrom\s+((?:\w+\s*){1,3})", query.lower()):
         sender = _topic_words(m[1])
-        if sender and not any(map(has, sender)):
+        if sender and not any(has(w, sender_text) for w in sender) and not all(map(has, sender)):
             return 0
     return sum(map(has, set(_topic_words(query))))
 
@@ -406,7 +412,7 @@ def _event_span(item: Dict[str, Any]) -> Tuple[datetime.datetime, datetime.datet
 # 3. Calendar Agent: caller ke bataye din/time ke events nikalta hai aur free/busy check karta hai
 SCHEDULE_QUESTION = re.compile(
     r"\b(free|busy|available|unavailable|availability|schedule[ds]?|calendar|meet(ing)?s?|appointments?|events?|plans?|"
-    r"interviews?|slots?|calls?|talk|speak|happening|doing|have|booked|open)\b|^(and|what about|how about)\b"
+    r"interviews?|slots?|calls?|talk|speak|happening|doing|have|booked|open|looks? like|looking)\b|^(and|what about|how about)\b"
 )
 
 

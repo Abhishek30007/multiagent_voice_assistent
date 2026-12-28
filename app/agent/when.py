@@ -87,6 +87,13 @@ SPOKEN_TIMES = (
 )
 
 
+HOLIDAYS = (
+    (re.compile(r"\bnew year'?s'? eve\b"), "31 december"),
+    (re.compile(r"\bnew year'?s'? day\b"), "1 january"),
+    (re.compile(r"\bchristmas(?: day)?\b(?! eve| part| trip)"), "25 december"),
+)
+
+
 def _digits(m: re.Match) -> str:
     minutes = f":{SPOKEN_MINUTES[m[3]]}" if m[3] else ""
     return f"{m['before']}{HOURS[m[2]]}{minutes}"
@@ -98,6 +105,8 @@ def _normalize(query: str) -> str:
     q = re.sub(r"\b(?:uh|um|hmm|er)\b[\s,.]*", "", q)
     for pattern in SPOKEN_TIMES:
         q = pattern.sub(_digits, q)
+    for holiday, date in HOLIDAYS:
+        q = holiday.sub(date, q)
     return re.sub(r"\b(?:12\s+)?noon\b", "12 pm", q)
 
 
@@ -136,7 +145,7 @@ def _find_days(q: str, today: datetime.date, past: bool = False) -> Tuple[Option
     for pattern in (ISO_DATE, NUMERIC_DATE, DAY_MONTH, MONTH_DAY):
         if m := pattern.search(q):
             month = MONTHS.get(m["month"]) or int(m["month"])
-            date = _make_date(int(m["day"]), month, int(m["year"]) if m["year"] else None, today)
+            date = _make_date(int(m["day"]), month, int(m["year"]) if m["year"] else today.year + 1 if "next year" in q else None, today)
             return (date, date), q[:m.start()] + " " + q[m.end():]
 
     if m := RELATIVE.search(q):

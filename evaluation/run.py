@@ -3,6 +3,7 @@
     python -m evaluation.run practice   the questions used to find and fix mistakes
     python -m evaluation.run final      new questions, only for the score
     python -m evaluation.run final-2    more new questions, written before the mistakes in "final" were fixed
+    python -m evaluation.run final-3    the last new questions, never used to fix anything
 
 It uses made-up data and its own database in memory. With a GEMINI_API_KEY in .env, Gemini words the harder answers;
 add --no-gemini to test the built-in answers alone. The result is saved in evaluation/results/.
@@ -91,6 +92,8 @@ async def ask_all(questions: list[dict]) -> list[dict]:
                 await call.process_turn(earlier, session)
             turn = await call.process_turn(question["question"], session)
             answer = turn["response_text"]
+            if nodes.ASKED_GEMINI in turn["audit_trail"]:
+                await asyncio.sleep(4)  # the free plan allows only a few questions a minute
             by_gemini = any("via Gemini" in step for step in turn["audit_trail"])
             results.append({**question, "answer": answer, "right": is_right(question, answer), "by_gemini": by_gemini, "ms": turn["latency_ms"]})
     await engine.dispose()
@@ -112,7 +115,7 @@ def summary(name: str, results: list[dict]) -> str:
 
 def main() -> None:
     parser = argparse.ArgumentParser(prog="evaluation.run", description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("set", choices=("practice", "final", "final-2"))
+    parser.add_argument("set", choices=("practice", "final", "final-2", "final-3"))
     parser.add_argument("--no-gemini", action="store_true")
     args = parser.parse_args()
     logging.disable(logging.WARNING)

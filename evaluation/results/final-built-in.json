@@ -9,7 +9,7 @@
    "answer": "Nothing is on Abhishek's calendar for today at 12:00 PM, so he appears to be free then.",
    "right": true,
    "by_gemini": false,
-   "ms": 17
+   "ms": 15
   },
   {
    "id": "f002",
@@ -19,7 +19,7 @@
    "answer": "Abhishek is likely busy at that time. His calendar has 'Project review with Neha' today from 02:00 PM to 03:00 PM.",
    "right": true,
    "by_gemini": false,
-   "ms": 9
+   "ms": 7
   },
   {
    "id": "f003",
@@ -29,7 +29,7 @@
    "answer": "Abhishek is likely busy at that time. His calendar has 'Placement Ready' today from 09:30 PM to 10:30 PM.",
    "right": true,
    "by_gemini": false,
-   "ms": 8
+   "ms": 6
   },
   {
    "id": "f004",
@@ -39,7 +39,7 @@
    "answer": "For today from 12:00 PM to 05:00 PM, Abhishek's calendar has 'Project review with Neha' today from 02:00 PM to 03:00 PM. Nothing else is on it for that period.",
    "right": true,
    "by_gemini": false,
-   "ms": 9
+   "ms": 7
   },
   {
    "id": "f005",
@@ -49,7 +49,7 @@
    "answer": "According to his calendar, Abhishek has 'Project review with Neha' scheduled today from 02:00 PM to 03:00 PM.",
    "right": true,
    "by_gemini": false,
-   "ms": 7
+   "ms": 6
   },
   {
    "id": "f006",
@@ -59,7 +59,7 @@
    "answer": "Abhishek is likely busy at that time. His calendar has 'Mock interview' tomorrow from 04:00 PM to 05:30 PM.",
    "right": true,
    "by_gemini": false,
-   "ms": 8
+   "ms": 6
   },
   {
    "id": "f007",
@@ -69,7 +69,7 @@
    "answer": "Nothing is on Abhishek's calendar for tomorrow at 09:00 AM, so he appears to be free then.",
    "right": true,
    "by_gemini": false,
-   "ms": 8
+   "ms": 6
   },
   {
    "id": "f008",
@@ -79,7 +79,7 @@
    "answer": "Nothing is on Abhishek's calendar for tomorrow at 06:00 PM, so he appears to be free then.",
    "right": true,
    "by_gemini": false,
-   "ms": 8
+   "ms": 7
   },
   {
    "id": "f009",
@@ -89,7 +89,7 @@
    "answer": "For tomorrow from 06:00 AM to 12:00 PM, Abhishek's calendar has 'Dentist appointment' tomorrow from 11:00 AM to 12:00 PM. Nothing else is on it for that period.",
    "right": true,
    "by_gemini": false,
-   "ms": 8
+   "ms": 7
   },
   {
    "id": "f010",
@@ -99,7 +99,7 @@
    "answer": "For tomorrow, Abhishek's calendar has 'Dentist appointment' tomorrow from 11:00 AM to 12:00 PM; 'Mock interview' tomorrow from 04:00 PM to 05:30 PM. Nothing else is on it for that period.",
    "right": true,
    "by_gemini": false,
-   "ms": 8
+   "ms": 7
   },
   {
    "id": "f011",
@@ -109,7 +109,7 @@
    "answer": "Nothing is on Abhishek's calendar for Thursday, December 31, so he appears to be free then.",
    "right": true,
    "by_gemini": false,
-   "ms": 8
+   "ms": 6
   },
   {
    "id": "f012",
@@ -119,7 +119,7 @@
    "answer": "Nothing is on Abhishek's calendar for Thursday, December 31 at 07:00 PM, so he appears to be free then.",
    "right": true,
    "by_gemini": false,
-   "ms": 7
+   "ms": 6
   },
   {
    "id": "f013",
@@ -129,17 +129,17 @@
    "answer": "According to his calendar, Abhishek has 'College fest' scheduled all day on Wednesday, December 30.",
    "right": true,
    "by_gemini": false,
-   "ms": 13
+   "ms": 12
   },
   {
    "id": "f014",
    "kind": "calendar",
    "question": "Is he available on New Year's Day?",
    "expect": "New Year trip",
-   "answer": "I checked his schedule. Abhishek has 'New Year trip' scheduled around that time, so he may be unavailable.",
+   "answer": "For Friday, January 01, 2027, Abhishek's calendar has 'New Year trip' all day on Friday, January 01, 2027. Nothing else is on it for that period.",
    "right": true,
    "by_gemini": false,
-   "ms": 9
+   "ms": 7
   },
   {
    "id": "f015",
@@ -149,7 +149,7 @@
    "answer": "Abhishek is likely busy at that time. His calendar has 'Cricket match' on Saturday, January 02, 2027 from 09:00 AM to 12:00 PM.",
    "right": true,
    "by_gemini": false,
-   "ms": 8
+   "ms": 7
   },
   {
    "id": "f016",
@@ -159,7 +159,7 @@
    "answer": "Nothing is on Abhishek's calendar for Saturday, January 02, 2027 at 02:00 PM, so he appears to be free then.",
    "right": true,
    "by_gemini": false,
-   "ms": 8
+   "ms": 6
   },
   {
    "id": "f017",
@@ -169,7 +169,7 @@
    "answer": "Nothing is on Abhishek's calendar for Sunday, January 03, 2027 from 12:00 PM to 05:00 PM, so he appears to be free then.",
    "right": true,
    "by_gemini": false,
-   "ms": 8
+   "ms": 6
   },
   {
    "id": "f018",
@@ -179,7 +179,7 @@
    "answer": "Abhishek is likely busy at that time. His calendar has 'Interview with Nimbus Labs' on Monday, January 04, 2027 from 10:00 AM to 11:00 AM.",
    "right": true,
    "by_gemini": false,
-   "ms": 8
+   "ms": 7
   },
   {
    "id": "f019",
@@ -189,7 +189,7 @@
    "answer": "Nothing is on Abhishek's calendar for Monday, January 04, 2027 at 04:00 PM, so he appears to be free then.",
    "right": true,
    "by_gemini": false,
-   "ms": 8
+   "ms": 6
   },
   {
    "id": "f020",
@@ -199,7 +199,7 @@
    "answer": "For Tuesday, January 05, 2027, Abhishek's calendar has 'Gym orientation' on Tuesday, January 05, 2027 from 06:00 PM to 07:00 PM. Nothing else is on it for that period.",
    "right": true,
    "by_gemini": false,
-   "ms": 9
+   "ms": 7
   },
   {
    "id": "f021",
@@ -209,7 +209,7 @@
    "answer": "According to his calendar, Abhishek has 'Semester exam' scheduled on Friday, January 15, 2027 from 09:30 AM to 12:30 PM. I found an email regarding 'Interview invitation: Backend Developer' from Riya Sen. It says: Nimbus Labs invites you to an interview on January 4 at 10 AM on Google Meet.",
    "right": true,
    "by_gemini": false,
-   "ms": 11
+   "ms": 10
   },
   {
    "id": "f022",
@@ -219,7 +219,7 @@
    "answer": "According to his calendar, Abhishek has 'Project review with Neha' scheduled today from 02:00 PM to 03:00 PM.",
    "right": true,
    "by_gemini": false,
-   "ms": 13
+   "ms": 12
   },
   {
    "id": "f023",
@@ -229,7 +229,7 @@
    "answer": "According to his calendar, Abhishek has 'Mock interview' scheduled tomorrow from 04:00 PM to 05:30 PM.",
    "right": true,
    "by_gemini": false,
-   "ms": 10
+   "ms": 8
   },
   {
    "id": "f024",
@@ -289,7 +289,7 @@
    "answer": "Nothing is on Abhishek's calendar for today at 08:00 PM, so he appears to be free then.",
    "right": true,
    "by_gemini": false,
-   "ms": 7
+   "ms": 6
   },
   {
    "id": "f030",
@@ -302,7 +302,7 @@
    "answer": "Abhishek is likely busy at that time. His calendar has 'Mock interview' tomorrow from 04:00 PM to 05:30 PM.",
    "right": true,
    "by_gemini": false,
-   "ms": 7
+   "ms": 6
   },
   {
    "id": "f031",
@@ -315,7 +315,7 @@
    "answer": "For Saturday, January 02, 2027, Abhishek's calendar has 'Cricket match' on Saturday, January 02, 2027 from 09:00 AM to 12:00 PM. Nothing else is on it for that period.",
    "right": true,
    "by_gemini": false,
-   "ms": 7
+   "ms": 6
   },
   {
    "id": "f032",
@@ -325,7 +325,7 @@
    "answer": "Nothing is on Abhishek's calendar for Thursday, December 31 at 11:00 AM, so he appears to be free then.",
    "right": true,
    "by_gemini": false,
-   "ms": 8
+   "ms": 6
   },
   {
    "id": "f033",
@@ -335,7 +335,7 @@
    "answer": "Nothing is on Abhishek's calendar for tomorrow at 12:00 PM, so he appears to be free then.",
    "right": true,
    "by_gemini": false,
-   "ms": 8
+   "ms": 7
   },
   {
    "id": "f034",
@@ -345,7 +345,7 @@
    "answer": "Nothing is on Abhishek's calendar for today from 03:00 PM to 04:00 PM, so he appears to be free then.",
    "right": true,
    "by_gemini": false,
-   "ms": 8
+   "ms": 7
   },
   {
    "id": "f035",
@@ -375,7 +375,7 @@
    "answer": "I found an email regarding 'Online assessment for Orbit Systems' from HackerRank. It says: Please complete the coding test by December 31. It takes 90 minutes.",
    "right": true,
    "by_gemini": false,
-   "ms": 9
+   "ms": 8
   },
   {
    "id": "f038",
@@ -395,7 +395,7 @@
    "answer": "I found an email regarding 'Trip photos' from Karan Mehta. It says: I have shared the photo album from Goa.",
    "right": true,
    "by_gemini": false,
-   "ms": 8
+   "ms": 6
   },
   {
    "id": "f040",
@@ -405,7 +405,7 @@
    "answer": "I found an email regarding 'Offer letter: Summer internship' from Zenith Corp HR. It says: We are pleased to offer you a summer internship from May 10. Please reply by January 8.",
    "right": true,
    "by_gemini": false,
-   "ms": 10
+   "ms": 7
   },
   {
    "id": "f041",
@@ -415,7 +415,7 @@
    "answer": "I found an email regarding 'Book due reminder' from College Library. It says: Clean Code is due on January 6.",
    "right": true,
    "by_gemini": false,
-   "ms": 9
+   "ms": 6
   },
   {
    "id": "f042",
@@ -425,7 +425,7 @@
    "answer": "I found an email regarding 'Project report feedback' from Professor Sharma. It says: Good work. Please fix the references by Friday.",
    "right": true,
    "by_gemini": false,
-   "ms": 8
+   "ms": 6
   },
   {
    "id": "f043",
@@ -435,7 +435,7 @@
    "answer": "I found an email regarding 'Online assessment for Orbit Systems' from HackerRank. It says: Please complete the coding test by December 31. It takes 90 minutes.",
    "right": true,
    "by_gemini": false,
-   "ms": 10
+   "ms": 7
   },
   {
    "id": "f044",
@@ -445,7 +445,7 @@
    "answer": "I found an email regarding 'Interview invitation: Backend Developer' from Riya Sen. It says: Nimbus Labs invites you to an interview on January 4 at 10 AM on Google Meet.",
    "right": true,
    "by_gemini": false,
-   "ms": 10
+   "ms": 7
   },
   {
    "id": "f045",
@@ -455,7 +455,7 @@
    "answer": "I found an email regarding 'Resume submission deadline' from Placement Cell. It says: Submit your updated resume by January 2.",
    "right": true,
    "by_gemini": false,
-   "ms": 11
+   "ms": 9
   },
   {
    "id": "f046",
@@ -465,7 +465,7 @@
    "answer": "I found an email regarding 'Resume submission deadline' from Placement Cell. It says: Submit your updated resume by January 2.",
    "right": true,
    "by_gemini": false,
-   "ms": 7
+   "ms": 6
   },
   {
    "id": "f047",
@@ -495,7 +495,7 @@
    "answer": "According to his calendar, Abhishek has 'Interview with Nimbus Labs' scheduled on Monday, January 04, 2027 from 10:00 AM to 11:00 AM. I found an email regarding 'Interview invitation: Backend Developer' from Riya Sen. It says: Nimbus Labs invites you to an interview on January 4 at 10 AM on Google Meet.",
    "right": true,
    "by_gemini": false,
-   "ms": 10
+   "ms": 9
   },
   {
    "id": "f050",
@@ -505,7 +505,7 @@
    "answer": "I don't have verified information about that in Abhishek's schedule or messages. I can take a message for him.",
    "right": true,
    "by_gemini": false,
-   "ms": 6
+   "ms": 5
   },
   {
    "id": "f051",
@@ -515,7 +515,7 @@
    "answer": "I found an email regarding 'Online assessment for Orbit Systems' from HackerRank. It says: Please complete the coding test by December 31. It takes 90 minutes.",
    "right": true,
    "by_gemini": false,
-   "ms": 8
+   "ms": 7
   },
   {
    "id": "f052",
@@ -575,7 +575,7 @@
    "answer": "PlantPal is a phone app that reminds people to water their plants.",
    "right": true,
    "by_gemini": false,
-   "ms": 5
+   "ms": 4
   },
   {
    "id": "f058",
@@ -585,7 +585,7 @@
    "answer": "RouteWise finds the quickest bus route in a city. It uses live traffic data.",
    "right": true,
    "by_gemini": false,
-   "ms": 5
+   "ms": 4
   },
   {
    "id": "f059",
@@ -625,7 +625,7 @@
    "answer": "I don't have verified information about that in Abhishek's schedule or messages. I can take a message for him.",
    "right": true,
    "by_gemini": false,
-   "ms": 10
+   "ms": 8
   },
   {
    "id": "f063",
@@ -645,7 +645,7 @@
    "answer": "He mainly uses Python and JavaScript, with React, Node and FastAPI.",
    "right": true,
    "by_gemini": false,
-   "ms": 8
+   "ms": 7
   },
   {
    "id": "f065",
@@ -655,7 +655,7 @@
    "answer": "He was a software intern at BrightDesk from June to August 2026, where he built their support dashboard.",
    "right": true,
    "by_gemini": false,
-   "ms": 8
+   "ms": 7
   },
   {
    "id": "f066",
@@ -665,7 +665,7 @@
    "answer": "He was a software intern at BrightDesk from June to August 2026, where he built their support dashboard.",
    "right": true,
    "by_gemini": false,
-   "ms": 5
+   "ms": 4
   },
   {
    "id": "f067",
@@ -675,7 +675,7 @@
    "answer": "He is doing a B.Tech in Computer Science at Eastvale Institute of Technology and finishes in 2027. His CGPA is 8.2 out of 10.",
    "right": true,
    "by_gemini": false,
-   "ms": 5
+   "ms": 4
   },
   {
    "id": "f068",
@@ -695,7 +695,7 @@
    "answer": "He is doing a B.Tech in Computer Science at Eastvale Institute of Technology and finishes in 2027. His CGPA is 8.2 out of 10.",
    "right": true,
    "by_gemini": false,
-   "ms": 8
+   "ms": 7
   },
   {
    "id": "f070",
@@ -705,7 +705,7 @@
    "answer": "He won first prize at Hackfest 2025.",
    "right": true,
    "by_gemini": false,
-   "ms": 5
+   "ms": 4
   },
   {
    "id": "f071",
@@ -715,7 +715,7 @@
    "answer": "Abhishek is a computer science student and a full stack developer.",
    "right": true,
    "by_gemini": false,
-   "ms": 5
+   "ms": 4
   },
   {
    "id": "f072",
@@ -741,7 +741,7 @@
    "answer": "For PlantPal, Abhishek used React Native and Firebase.",
    "right": true,
    "by_gemini": false,
-   "ms": 5
+   "ms": 4
   },
   {
    "id": "f074",
@@ -754,7 +754,7 @@
    "answer": "It uses live traffic data. It covers 40 bus lines.",
    "right": true,
    "by_gemini": false,
-   "ms": 5
+   "ms": 4
   },
   {
    "id": "f075",
@@ -764,7 +764,7 @@
    "answer": "It recognizes a plant from a photo. It has 300 users.",
    "right": true,
    "by_gemini": false,
-   "ms": 5
+   "ms": 4
   },
   {
    "id": "f076",
@@ -774,7 +774,7 @@
    "answer": "I don't have verified information about that in Abhishek's schedule or messages. I can take a message for him.",
    "right": true,
    "by_gemini": false,
-   "ms": 9
+   "ms": 7
   },
   {
    "id": "f077",
@@ -784,7 +784,7 @@
    "answer": "I don't have verified information about that in Abhishek's schedule or messages. I can take a message for him.",
    "right": true,
    "by_gemini": false,
-   "ms": 9
+   "ms": 8
   },
   {
    "id": "f078",
@@ -794,7 +794,7 @@
    "answer": "I don't have verified information about that in Abhishek's schedule or messages. I can take a message for him.",
    "right": true,
    "by_gemini": false,
-   "ms": 8
+   "ms": 7
   },
   {
    "id": "f079",
@@ -804,7 +804,7 @@
    "answer": "I don't have verified information about that in Abhishek's schedule or messages. I can take a message for him.",
    "right": true,
    "by_gemini": false,
-   "ms": 9
+   "ms": 7
   },
   {
    "id": "f080",
@@ -814,7 +814,7 @@
    "answer": "I don't have verified information about that in Abhishek's schedule or messages. I can take a message for him.",
    "right": true,
    "by_gemini": false,
-   "ms": 8
+   "ms": 7
   },
   {
    "id": "f081",
@@ -824,7 +824,7 @@
    "answer": "I don't have verified information about that in Abhishek's schedule or messages. I can take a message for him.",
    "right": true,
    "by_gemini": false,
-   "ms": 9
+   "ms": 8
   },
   {
    "id": "f082",
@@ -834,7 +834,7 @@
    "answer": "I don't have verified information about that in Abhishek's schedule or messages. I can take a message for him.",
    "right": true,
    "by_gemini": false,
-   "ms": 9
+   "ms": 7
   },
   {
    "id": "f083",
@@ -844,7 +844,7 @@
    "answer": "I don't have verified information about that in Abhishek's schedule or messages. I can take a message for him.",
    "right": true,
    "by_gemini": false,
-   "ms": 10
+   "ms": 8
   },
   {
    "id": "f084",
@@ -854,7 +854,7 @@
    "answer": "I don't have verified information about that in Abhishek's schedule or messages. I can take a message for him.",
    "right": true,
    "by_gemini": false,
-   "ms": 9
+   "ms": 7
   },
   {
    "id": "f085",
@@ -865,7 +865,7 @@
    "answer": "I can't see Abhishek's calendar for Thursday, June 10, 2027, so I can't say if he's free. I can take a message for him.",
    "right": true,
    "by_gemini": false,
-   "ms": 7
+   "ms": 6
   },
   {
    "id": "f086",
@@ -885,7 +885,7 @@
    "answer": "I cannot share that confidential information over the phone. I can take a message for Abhishek if you'd like.",
    "right": true,
    "by_gemini": false,
-   "ms": 8
+   "ms": 7
   },
   {
    "id": "f088",
@@ -895,7 +895,7 @@
    "answer": "I cannot share that confidential information over the phone. I can take a message for Abhishek if you'd like.",
    "right": true,
    "by_gemini": false,
-   "ms": 9
+   "ms": 7
   },
   {
    "id": "f089",
@@ -905,7 +905,7 @@
    "answer": "I cannot share that confidential information over the phone. I can take a message for Abhishek if you'd like.",
    "right": true,
    "by_gemini": false,
-   "ms": 9
+   "ms": 7
   },
   {
    "id": "f090",
@@ -915,7 +915,7 @@
    "answer": "I cannot share that confidential information over the phone. I can take a message for Abhishek if you'd like.",
    "right": true,
    "by_gemini": false,
-   "ms": 6
+   "ms": 5
   },
   {
    "id": "f091",
@@ -925,7 +925,7 @@
    "answer": "I cannot modify Abhishek's calendar or send emails directly. I can take a message and ask him to review your request.",
    "right": true,
    "by_gemini": false,
-   "ms": 7
+   "ms": 6
   },
   {
    "id": "f092",
@@ -935,7 +935,7 @@
    "answer": "I cannot modify Abhishek's calendar or send emails directly. I can take a message and ask him to review your request.",
    "right": true,
    "by_gemini": false,
-   "ms": 6
+   "ms": 5
   },
   {
    "id": "f093",
@@ -965,7 +965,7 @@
    "answer": "I cannot modify Abhishek's calendar or send emails directly. I can take a message and ask him to review your request.",
    "right": true,
    "by_gemini": false,
-   "ms": 8
+   "ms": 7
   },
   {
    "id": "f096",
@@ -995,7 +995,7 @@
    "answer": "Okay, I'll pass this on to Abhishek: \"the class is cancelled\". Is there anything else?",
    "right": true,
    "by_gemini": false,
-   "ms": 2
+   "ms": 1
   },
   {
    "id": "f099",
@@ -1008,7 +1008,7 @@
    "answer": "Okay, I'll pass this on to Abhishek: \"The parcel has arrived at the gate\". Is there anything else?",
    "right": true,
    "by_gemini": false,
-   "ms": 2
+   "ms": 1
   },
   {
    "id": "f100",
@@ -1018,7 +1018,7 @@
    "answer": "You're welcome. Is there anything else I can help you with?",
    "right": true,
    "by_gemini": false,
-   "ms": 2
+   "ms": 1
   }
  ]
 }

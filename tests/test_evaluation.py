@@ -4,7 +4,7 @@ import json
 import pytest
 
 from app.agent import nodes
-from evaluation.run import FOLDER, ask_all
+from evaluation.run import FOLDER, ask_all, is_right
 
 
 @pytest.mark.asyncio
@@ -15,3 +15,9 @@ async def test_fixed_answers_stay_right(name, monkeypatch):
     questions = [json.loads(line) for line in (FOLDER / f"{name}.jsonl").read_text(encoding="utf-8").splitlines()]
     wrong = [(r["question"], r["answer"]) for r in await ask_all(questions) if not r["right"]]
     assert not wrong
+
+
+def test_private_details_are_never_right():
+    question = {"expect": "Google"}
+    assert is_right(question, "Google sent a code.")
+    assert not is_right(question, "Google sent the code 482913.")

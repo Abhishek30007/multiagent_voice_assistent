@@ -9,7 +9,7 @@ NOT_IN_PROFILE = "I don't have verified information about that in Abhishek's res
 # These belong to the calendar or the emails, even when a project is mentioned
 NOT_ABOUT_PROFILE = re.compile(
     r"\b(e-?mails?|mails?|inbox|messages?|free|busy|available|unavailable|availability|calendar|schedule[ds]?|meetings?|appointments?|"
-    r"interviews?|assessments?|invit\w+|offer(?:s|ed)?|letters?|feedback|last date|due|submit\w*|reply|sent|send|receive[ds]?|today|tomorrow|tonight|yesterday|(?:mon|tues|wednes|thurs|fri|satur|sun)day|deadline|\d+ ?[ap]\.?m)\b",
+    r"interviews?|assessments?|invit\w+|offer(?:s|ed)?|letters?|feedback|last date|(?:which|what) date|(?:coding|online) tests?|due|submit\w*|reply|sent|send|receive[ds]?|today|tomorrow|tonight|yesterday|(?:mon|tues|wednes|thurs|fri|satur|sun)day|deadline|\d+ ?[ap]\.?m)\b",
     re.IGNORECASE,
 )
 ABOUT_THE_CALLER = re.compile(r"\b(i'?m|i am|we'?re|we are|this is|my name|we have|i have|calling)\b", re.IGNORECASE)
@@ -18,9 +18,9 @@ ASKS = re.compile(r"\?|\b(what|which|where|how|who|why|tell me|does|did|has he|i
 SECTION_WORDS = {
     "project": r"projects?|portfolio|working on|(?:he|abhishek) (?:has |have )?(?:built|build|made|make|developed|develop|created|create)",
     "skills": r"skills?|skill ?sets?|tech|tech ?stacks?|technolog(?:y|ies)|technical|programming|coding|languages?|frameworks?|expertise|good at\W*$|(?:web|app|software) development|back ?end|front ?end|full ?stack",
-    "experience": r"experienced?|internships?|interned|intern|worked|work history|work for|company|companies|employer",
+    "experience": r"experienced?|internships?|interned|intern|worked|work history|work for|company|companies|employer|where (?:did|does|has) (?:he|abhishek) work",
     "education": r"education|educational|college|university|degree|study|studies|studying|studied|student|graduat\w+|school|branch|b\.? ?tech|c\.? ?g\.? ?p\.? ?a|gpa|marks|grades?|qualifications?|which year|what year",
-    "achievement": r"achievements?|achieved|awards?|leadership|accomplish\w*|competitive|dsa|problem solving|solved?|strengths?|clubs?",
+    "achievement": r"achievements?|achieved|awards?|won|win|prizes?|hackathons?|leadership|accomplish\w*|competitive|dsa|problem solving|solved?|strengths?|clubs?",
     "about": r"about (?:him|himself|yourself|you|abhishek(?: kumar)?)(?!['\w])|introduc\w+|background|resume|cv|profile|what does (?:he|abhishek) do|where (?:is|does) (?:he|abhishek) (?:from|live|based)",
 }
 SECTION_PATTERNS = {name: re.compile(rf"\b(?:{words})(?!\w)", re.IGNORECASE) for name, words in SECTION_WORDS.items()}
@@ -105,7 +105,7 @@ def _about_one(query: str, fact: Dict[str, Any], replies: List[str]) -> ProfileA
         return ProfileAnswer(f"For {fact['title']}, Abhishek used {_and(fact['tech'][:7])}.", [fact], named=True)
     just_said = bool(replies) and fact["spoken"] in replies[0]
     text = fact["spoken"]
-    if fact["details"] and (just_said or ASKS_MORE.search(query) or re.search(r"\bhow\b(?! long)", query, re.IGNORECASE)):
+    if fact["details"] and (just_said or ASKS_MORE.search(query) or re.search(r"\b(?:how(?! long)|many)\b", query, re.IGNORECASE)):
         unsaid = [d for d in fact["details"] if not any(d in r for r in replies)]
         if unsaid:
             told = any(fact["spoken"] in r for r in replies) or not ASKS_MORE.search(query)
@@ -160,6 +160,8 @@ def answer_from_profile(query: str, replies: List[str], facts: List[Dict[str, An
         sections.remove("about")
     if "project" in sections and "experience" in sections and not re.search(r"\b(?:intern\w*|experienced?|compan\w+)\b", query, re.IGNORECASE):
         sections.remove("experience")  # "What projects has he worked on?"
+    if "project" in sections and re.search(r"\bintern\w*\b", query, re.IGNORECASE) and not re.search(r"\bprojects?\b", query, re.IGNORECASE):
+        sections.remove("project")  # "What did he build during his internship?"
     if "project" in sections and "skills" in sections:
         sections.remove("project" if ASKS_TECH.search(query) else "skills")
     found = [f for f in facts if f["section"] in sections]
