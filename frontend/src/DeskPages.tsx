@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { ArrowRight, ChevronLeft, ChevronRight, ExternalLink, MapPin, RefreshCw, Search } from 'lucide-react';
 import { api, AuthStatus, CalendarEvent, CallLog, EmailMessage, SyncStatus } from './api';
+import { PhoneCallPanel } from './PhoneCallPanel';
 
 const fmtDate = (iso?: string | null) => {
   if (!iso) return 'Never';
@@ -165,6 +166,8 @@ export const OverviewPage: React.FC<{
         </div>
 
         <div style={{ display: 'flex', flexDirection: 'column', gap: 20 }}>
+          <PhoneCallPanel onCallEnded={() => void load()} />
+
           <section className="panel">
             <div className="panel-header">
               <div className="panel-title">Grounded knowledge store</div>

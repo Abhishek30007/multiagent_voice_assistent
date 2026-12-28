@@ -1,4 +1,5 @@
 import datetime
+import difflib
 import functools
 import re
 import time
@@ -135,6 +136,21 @@ def _find_message(query: str, last_reply: str) -> Optional[str]:
     return None
 
 
+OWNER_NAMES = ("abhishek", "abhishekkumar")
+NAMED_PERSON = re.compile(r"\b((?:is|who's|was|will|does|did|has|can|when's|where's)\s+(?:(?:your|mr\.?|mister)\s+)?)([A-Z][a-z]{3,})\b", re.IGNORECASE)
+WHO_IS_HE = re.compile(r"\bwho(?:\s+is|'s)\s+(?:(?:your|this|mr\.?|mister)\s+)*(?:abhishek(?:\s+kumar)?|he|owner|boss)\W*$", re.IGNORECASE)
+WHO_HE_IS = "Abhishek is the person I take calls for. I'm his AI assistant. I can check when he is free, or take a message for him."
+
+
+def hear_owner_name(text: str) -> str:
+    """The recognizer writes the owner's name in many ways, such as "Avish" or "Vishekuma"."""
+    def fix(m: re.Match) -> str:
+        word = m[2]
+        close = max(difflib.SequenceMatcher(None, word.lower(), name).ratio() for name in OWNER_NAMES)
+        return f"{m[1]}Abhishek" if word[0].isupper() and close >= 0.6 else m[0]
+    return NAMED_PERSON.sub(fix, text)
+
+
 def _is_small_talk(query_lower: str) -> bool:
     words = re.findall(r"[a-z']+", query_lower)
     return bool(words) and all(w in FILLERS or w in ("ok", "uh", "um", "oh", "ah", "no", "so", "it", "i") for w in words)
@@ -162,6 +178,10 @@ def supervisor_node(state: AgentState) -> Dict[str, Any]:
         route = "small_talk" if message is None else "message"
         audit_trail.append(f"Supervisor route decision: route={route}")
         return {"route": route, "caller_message": message or None, "evidence_valid": True, "is_injection_attempt": False, "audit_trail": audit_trail}
+
+    if WHO_IS_HE.search(query):
+        audit_trail.append("Supervisor route decision: route=who_is_he")
+        return {"route": "who_is_he", "evidence_valid": True, "is_injection_attempt": False, "audit_trail": audit_trail}
 
     needs_calendar = any(kw in q for kw in CALENDAR_KEYWORDS)
     needs_gmail = any(kw in q for kw in GMAIL_KEYWORDS)
@@ -574,6 +594,18 @@ def _email_on_topic(mail: list, q: str) -> Optional[dict]:
     return None
 
 
+MORE_THAN_FREE_OR_BUSY = re.compile(r"\b(who|whom|where|why|how|which|about|with|link|details?)\b")
+
+
+def _say_days(text: str) -> str:
+    """ "Monday, December 28, 2026" is long to listen to; "today" is not."""
+    today = _now_local().date()
+    for offset, word in ((0, "today"), (1, "tomorrow"), (-1, "yesterday")):
+        day = (today + datetime.timedelta(days=offset)).strftime("%A, %B %d, %Y")
+        text = text.replace(f"on {day}", word).replace(day, word)
+    return text.replace(f", {today.year}", "")
+
+
 def response_agent_node(state: AgentState) -> Dict[str, Any]:
     query = state.get("query", "").strip()
     q = query.lower()
@@ -593,9 +625,13 @@ def response_agent_node(state: AgentState) -> Dict[str, Any]:
     if state.get("route") == "small_talk":
         audit_trail.append("Response Agent: Replied to small talk.")
         text = ("You're welcome. " if "thank" in q else "Okay. ") + "Is there anything else I can help you with?"
-        if AGREES.match(q) and "thank" not in q and re.search(r"anything else[^?]*\?$", _last_reply(state)):
+        if AGREES.match(q) and "thank" not in q and re.search(r"^$|anything else[^?]*\?$", _last_reply(state)):
             text = "Sure, go ahead."
         return {"response_text": text, "cited_sources": [], "audit_trail": audit_trail}
+
+    if state.get("route") == "who_is_he":
+        audit_trail.append("Response Agent: Said who the owner is.")
+        return {"response_text": WHO_HE_IS, "cited_sources": [], "audit_trail": audit_trail}
 
     # Case 1: Safety block
     if not is_safe:
@@ -631,8 +667,10 @@ def response_agent_node(state: AgentState) -> Dict[str, Any]:
         return {"response_text": "I don't have verified information about that in Abhishek's schedule or messages. I can take a message for him.", "cited_sources": [], "audit_trail": audit_trail}
 
     # Case 4: Gemini LLM + citation check
+    # "Is he free at 4?" is answered in full by the calendar check, so the caller doesn't have to wait for Gemini
+    enough = check.get("result") and not state.get("needs_gmail") and not MORE_THAN_FREE_OR_BUSY.search(q)
     gemini_key = settings.GEMINI_API_KEY
-    if _usable_key(gemini_key):
+    if _usable_key(gemini_key) and not enough:
         # A calendar check already has a complete answer, so there is no reason to wait long for a nicer one
         llm_reply = _generate_in_time(3.0 if check.get("result") else 6.0, query, evidence_summary, gemini_key, chat_history=state.get("chat_history", []))
         if llm_reply:
@@ -648,7 +686,7 @@ def response_agent_node(state: AgentState) -> Dict[str, Any]:
     mail = [e for e in state.get("retrieved_evidence", []) if e.get("source_type") == "email"]
 
     if check.get("result"):
-        text = check["result"]
+        text = _say_days(check["result"])
     elif any(kw in q for kw in ("available", "free", "busy", "schedule", "tomorrow", "assessment scheduled")):
         if cal:
             text = f"I checked his schedule. Abhishek has '{cal[0].get('summary', 'an event')}' scheduled around that time, so he may be unavailable."

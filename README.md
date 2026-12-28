@@ -84,10 +84,10 @@ multiagent_voice_call/
 │   ├── telemetry.py          call counts and answer times
 │   ├── workers.py            Celery: sync every 15 minutes and on calls
 │   ├── agent/                LangGraph: graph.py, nodes.py, state.py, tools.py, when.py (dates and times)
-│   ├── routes/               API: core.py, data.py, agent.py, voice.py
+│   ├── routes/               API: core.py, data.py, agent.py, voice.py, outgoing.py
 │   ├── services/             Google sign-in, Gmail and Calendar sync
 │   └── voice/session.py      one phone call: history, interruptions, messages
-├── phone_assistant/          answers real calls (runs on Windows, not in Docker)
+├── phone_assistant/          answers and places real calls (runs on Windows, not in Docker)
 ├── frontend/                 React dashboard
 ├── alembic/                  database migrations
 ├── scripts/                  sound check for calls, demo link, Google Cloud deploy
@@ -119,6 +119,12 @@ python -m phone_assistant --fix-microphone  puts your own microphone back, if it
 While the phone rings, press **A** to hand the call over or **M** to take it yourself. Rejecting a call on the phone ends it, so use **A** instead. The first run downloads about 530 MB of speech models. `python scripts/check_call_audio.py` checks the call sound.
 
 Callers never hear about emails that contain codes, passwords or banking details.
+
+### Call Someone from the Dashboard
+
+With `phone_assistant` running, open `http://localhost:3000`, type a full phone number under **Call someone** and confirm. The laptop dials it through Phone Link, from your own number, and the assistant starts talking when they pick up. The conversation shows on the dashboard, with a **Hang up** button.
+
+Windows must open phone links with Phone Link: **Settings > Apps > Default apps**, search for `TEL`, choose Phone Link. If the assistant stays silent after they answer, press **A** in its window. This works only from the dashboard on this PC, never through the public link.
 
 ### Backend and Dashboard with Docker Compose
 

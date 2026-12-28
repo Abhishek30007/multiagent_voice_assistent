@@ -6,6 +6,7 @@ from typing import Any, Dict, List, Optional
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.agent.graph import personal_ai_graph
+from app.agent.nodes import hear_owner_name
 from app.agent.state import new_agent_state
 from app.config import logger
 from app.models import CallLog
@@ -80,6 +81,7 @@ class CallSession:
     async def _execute_turn(self, transcript: str, db_session: AsyncSession, turn_id: int) -> Dict[str, Any]:
         t0 = datetime.datetime.now()
 
+        transcript = hear_owner_name(transcript)
         self._append_history("user", transcript)
         state = new_agent_state(query=transcript, caller_phone=self.caller_number, call_id=self.call_id, chat_history=self.chat_history)
         with measure_time("agent_execution"):

@@ -128,3 +128,50 @@ async def test_slow_gemini_does_not_hold_up_the_answer(call, monkeypatch):
 ])
 def test_hanging_up(text, said, leaving):
     assert is_goodbye(text, said) is leaving
+
+
+# The first call placed from the dashboard
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("line", ["Is Avish free at today 10 pm?", "No, uh tell me schedule if he is uh free at uh uh ten PM today night."])
+async def test_free_or_busy_is_answered_at_once(call, monkeypatch, line):
+    monkeypatch.setattr(nodes, "_now_local", lambda: NOW + datetime.timedelta(days=1))
+    monkeypatch.setattr(nodes.settings, "GEMINI_API_KEY", "fake-key")
+    monkeypatch.setattr(nodes, "generate_gemini_voice_response", lambda *a, **k: pytest.fail("no need to ask Gemini"))
+    assert await call(line) == "Abhishek is likely busy at that time. His calendar has 'Placement Ready' today from 09:30 PM to 10:30 PM."
+
+
+@pytest.mark.asyncio
+async def test_who_is_abhishek(call):
+    for line in ("So tell me who is your Vishekuma.", "Tell me who is Abishikwa.", "Who is he?"):
+        assert await call(line) == nodes.WHO_HE_IS
+    assert await call("Who is he meeting tomorrow?") != nodes.WHO_HE_IS
+
+
+@pytest.mark.asyncio
+async def test_yeah_after_the_greeting(call):
+    assert await call("Yeah.") == "Sure, go ahead."
+
+
+@pytest.mark.parametrize("heard, meant", [
+    ("Is Avish free?", "Is Abhishek free?"), ("Does Abhisek have a meeting?", "Does Abhishek have a meeting?"),
+    ("Is Rahul free?", "Is Rahul free?"), ("Did he finish the test?", "Did he finish the test?"), ("Is English okay?", "Is English okay?"),
+    ("Is Monday free?", "Is Monday free?"),
+])
+def test_owner_name(heard, meant):
+    assert nodes.hear_owner_name(heard) == meant
+
+
+@pytest.mark.parametrize("query, hour, minute", [
+    ("Is he free at uh nine PM today night?", 21, 0), ("is he free today at five?", 17, 0), ("today at four thirty pm", 16, 30),
+])
+def test_spoken_hours(query, hour, minute):
+    asked = find_asked_time(query, NOW)
+    assert (asked.kind, asked.start.date(), asked.start.hour, asked.start.minute) == ("moment", NOW.date(), hour, minute)
+
+
+def test_number_words_that_are_not_times():
+    asked = find_asked_time("Does he have one meeting today?", NOW)
+    assert asked.kind == "days"
+    asked = find_asked_time("Is he free from three to five pm today?", NOW)
+    assert (asked.kind, asked.start.hour, asked.end.hour) == ("range", 15, 17)

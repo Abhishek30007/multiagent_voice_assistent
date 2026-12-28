@@ -17,6 +17,7 @@ def route_supervisor(state: AgentState) -> str:
         "direct": "evidence_validator",
         "message": "response_agent",
         "small_talk": "response_agent",
+        "who_is_he": "response_agent",
         "gmail": "gmail_agent",
         "calendar": "calendar_agent",
     }.get(state.get("route"), "calendar_agent")

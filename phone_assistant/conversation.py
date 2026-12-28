@@ -23,7 +23,8 @@ CHECK_CALL_EVERY = 2.0
 
 
 class Conversation:
-    def __init__(self, audio, ears, voice, backend: str, call_id: str, caller: str, still_connected, show=print):
+    def __init__(self, audio, ears, voice, backend: str, call_id: str, caller: str, still_connected, show=print, greeting: str = GREETING):
+        self.greeting = greeting
         self.audio, self.ears, self.voice, self.show = audio, ears, voice, show
         self.url = f"{backend.replace('http', 'ws', 1)}/api/v1/voice/ws/{quote(call_id)}?caller_number={quote(caller[:64])}"
         self.still_connected = still_connected
@@ -143,8 +144,8 @@ class Conversation:
     async def _talk(self, socket, receiver) -> str:
         started = checked = time.monotonic()
         missing = 0
-        self.show(f"Assistant: {GREETING}")
-        self.speak(GREETING)
+        self.show(f"Assistant: {self.greeting}")
+        self.speak(self.greeting)
         said_wait = False
         while True:
             speech = self.ears.feed(await asyncio.to_thread(self.audio.read))
