@@ -12,10 +12,8 @@ from app.config import get_settings
 
 settings = get_settings()
 
-# Keep tests offline: blank the real API keys loaded from .env so every
-# adapter uses its built-in mock/fallback instead of calling paid services.
-for _key in ("GEMINI_API_KEY", "DEEPGRAM_API_KEY", "CARTESIA_API_KEY"):
-    setattr(settings, _key, "")
+# Keep tests offline: blank the real Gemini key loaded from .env, so the built-in answers are used.
+settings.GEMINI_API_KEY = ""
 
 TEST_DB_URL = "sqlite+aiosqlite:///:memory:"
 

@@ -61,8 +61,6 @@ export interface MetricsSummary {
   failed_calls: number;
   failed_call_rate_pct: number;
   unsupported_response_rate_pct: number;
-  tokens_consumed: number;
-  estimated_cost_usd: number;
   latencies: Record<string, { avg_ms: number; p95_ms: number; samples: number }>;
 }
 

@@ -80,10 +80,6 @@ code.mono {
   font-family: var(--font-mono);
 }
 
-.tnum {
-  font-variant-numeric: tabular-nums;
-}
-
 /* Layout Shell */
 .app-shell {
   display: flex;

@@ -14,6 +14,7 @@ class AgentState(TypedDict):
     needs_gmail: bool
 
     retrieved_evidence: List[Dict[str, Any]]
+    caller_message: Optional[str]  # what the caller wants passed on
     calendar_check: Optional[Dict[str, Any]]  # free/busy result for the asked time
     evidence_valid: bool
     evidence_summary: Optional[str]
@@ -45,6 +46,7 @@ def new_agent_state(
         needs_calendar=False,
         needs_gmail=False,
         retrieved_evidence=[],
+        caller_message=None,
         calendar_check=None,
         evidence_valid=False,
         evidence_summary=None,

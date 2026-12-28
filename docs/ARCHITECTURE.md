@@ -8,9 +8,10 @@ This document details the complete end-to-end architecture, multi-agent reasonin
 
 ```mermaid
 graph TD
-    Caller([Incoming Caller / Browser]) -->|SIP Trunk / WebRTC| LiveKit[LiveKit Server & SIP Dispatcher]
-    LiveKit -->|Audio Frames| STT[Deepgram Speech-to-Text Adapter]
-    STT -->|Transcript| VoiceSession[LiveKit Voice Session Manager]
+    Caller([Caller]) -->|Phone call| Phone[Owner's phone]
+    Phone -->|Bluetooth, Windows Phone Link| Assistant[phone_assistant on the laptop]
+    Assistant -->|Caller speech as text, by Parakeet| VoiceSession[Call Session in the backend]
+    Browser([Dashboard call simulator]) -->|Text| VoiceSession
     VoiceSession -->|Query + Context| LangGraph[LangGraph Multi-Agent Engine]
     
     subgraph MultiAgentEngine [LangGraph Multi-Agent System]
@@ -24,9 +25,8 @@ graph TD
         Safety --> ResponseAg[Response Generation Agent]
     end
     
-    LangGraph -->|Grounded Response Text| TTS[Cartesia / ElevenLabs TTS Adapter]
-    TTS -->|Synthesized Audio Stream| LiveKit
-    LiveKit -->|Natural Voice Output| Caller
+    LangGraph -->|Grounded Response Text| Assistant
+    Assistant -->|Piper voice through VB-CABLE| Phone
 
     subgraph DataStorage [Personal Knowledge Base]
         Postgres[(PostgreSQL 16 DB)]
@@ -50,33 +50,31 @@ graph TD
 ```mermaid
 sequenceDiagram
     autonumber
-    actor Caller as Incoming Caller
-    participant Trunk as Telephony Trunk (SIP)
-    participant LK as LiveKit Engine
-    participant Session as Call Session Manager
-    participant Graph as LangGraph Multi-Agent
+    actor Caller
+    participant PL as Phone Link
+    participant PA as phone_assistant (laptop)
+    participant Session as Call Session (backend)
+    participant Graph as LangGraph agents
     participant DB as PostgreSQL
-    participant TTS as Text-to-Speech
 
-    Caller->>Trunk: Dials Dedicated AI Number
-    Trunk->>LK: SIP INVITE
-    LK->>Session: Establish Isolated Call Session
-    Session-->>Caller: Speaks Introductory Greeting ("Hello, I'm Abhishek's AI assistant...")
-    
-    Caller->>LK: "Is Abhishek available tomorrow at 4 PM?"
-    LK->>Session: Audio Data
-    Session->>Session: Deepgram Speech-to-Text Transcribe
-    Session->>Graph: Invoke Agent Pipeline (Isolated State)
-    
-    Graph->>DB: Query CalendarEvent for tomorrow 4 PM
-    DB-->>Graph: Found 'Online Assessment Scheduled'
-    Graph->>Graph: Validate Evidence (Anti-Hallucination)
-    Graph->>Graph: Check Disclosure Policy & Neutralize Injections
-    Graph-->>Session: Grounded Response ("I found an online assessment at 4 PM tomorrow...")
-    
-    Session->>TTS: Synthesize Speech
-    TTS-->>LK: Stream Audio Frames
-    LK-->>Caller: Caller Hears Grounded Natural Answer
+    Caller->>PL: Calls the owner's number
+    PA->>PL: Presses Accept
+    PA->>Session: Opens the WebSocket
+    PA-->>Caller: "Hello, I'm Abhishek's AI assistant..."
+
+    Caller->>PA: "Is Abhishek available tomorrow at 4 PM?"
+    PA->>PA: Silero finds the speech, Parakeet writes it down
+    PA->>Session: Text of the question
+    Session->>Graph: Run the agents
+    Graph->>DB: Events around tomorrow 4 PM
+    DB-->>Graph: 'Online Assessment Scheduled'
+    Graph->>Graph: Check the evidence and the safety rules
+    Graph-->>Session: Answer with its sources
+    Session-->>PA: Text of the answer
+    PA-->>Caller: Piper speaks it through VB-CABLE
+    Caller->>PA: "Thanks, bye"
+    PA->>PL: Presses End
+    Session->>DB: Saves the call log and any message
 ```
 
 ---
@@ -88,4 +86,4 @@ sequenceDiagram
 3. **No Halucination**: If evidence is missing, the agent abstains: *"I don't have verified information about that. I can take a message for him."*
 4. **Zero Write Permissions**: The AI representative cannot modify calendar events, cancel appointments, or send emails.
 5. **No Credential / Financial Disclosure**: Passwords, OTPs, financial balances, and full credit card details are filtered by the Safety Agent.
-6. **No Raw Audio Retention**: Raw call audio is not stored to disk by default, protecting caller privacy.
+6. **No Raw Audio Retention**: Call audio is never saved, and it stays on the laptop. Only text goes to the backend.

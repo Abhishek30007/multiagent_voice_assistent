@@ -3,45 +3,27 @@ import datetime
 import pytest
 from httpx import AsyncClient
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy import select
 
 from app.models import CalendarEvent, EmailMessage, User
 from app.agent.graph import personal_ai_graph
 from app.agent.nodes import OWNER_TZ
 from app.voice.session import CallSession
-from app.voice.adapters import CartesiaTTSAdapter, DeepgramSTTAdapter
-from app.telemetry import metrics_collector
+from phone_assistant.conversation import GREETING
 
 
 # 1. Incoming call test
 @pytest.mark.asyncio
 async def test_e2e_01_incoming_call(client: AsyncClient, test_owner: User):
-    webhook_payload = {
-        "call_id": "e2e_call_001",
-        "caller_number": "+15551112222",
-        "to": "+15559998888",
-    }
-    res = await client.post("/api/v1/voice/webhook", json=webhook_payload)
+    res = await client.post("/api/v1/voice/simulate_turn", json={"call_id": "e2e_call_001", "caller_number": "+15551112222", "caller_text": "Hello"})
     assert res.status_code == 200
-    data = res.json()
-    assert data["status"] == "connected"
-    assert "token" in data
+    assert "Abhishek's AI assistant" in res.json()["data"]["response_text"]
 
 
 # 2. Greeting test
-@pytest.mark.asyncio
-async def test_e2e_02_greeting(db_session: AsyncSession, test_owner: User):
-    session = CallSession(
-        call_id="e2e_call_002",
-        caller_number="+15552223333",
-        user_id=test_owner.id,
-        stt_adapter=DeepgramSTTAdapter(),
-        tts_adapter=CartesiaTTSAdapter(),
-    )
-    greeting = await session.get_greeting()
-    assert "Abhishek's AI assistant" in greeting
-    assert "currently unavailable" in greeting
-    assert "How may I help you" in greeting
+def test_e2e_02_greeting():
+    assert "Abhishek's AI assistant" in GREETING
+    assert "currently unavailable" in GREETING
+    assert "How may I help you" in GREETING
 
 
 # 3. Interview schedule question test
@@ -248,69 +230,29 @@ async def test_e2e_12_agent_timeout_handling():
     assert res == "finished"
 
 
-# 13. Speech recognition failure recovery test
+# 13. Caller interruption test
 @pytest.mark.asyncio
-async def test_e2e_13_speech_recognition_failure(db_session: AsyncSession, test_owner: User):
-    class FailingSTT(DeepgramSTTAdapter):
-        async def transcribe(self, audio_data: bytes, mime_type: str = "audio/wav") -> str:
-            raise RuntimeError("Audio codec corruption")
-
-    session = CallSession(
-        call_id="call_fail_stt",
-        caller_number="+15551234567",
-        user_id=test_owner.id,
-        stt_adapter=FailingSTT(),
-        tts_adapter=CartesiaTTSAdapter(),
-    )
-    with pytest.raises(RuntimeError):
-        await session.process_caller_audio(b"bad audio", db_session=db_session)
-
-
-# 14. Text-to-speech failure recovery test
-@pytest.mark.asyncio
-async def test_e2e_14_tts_failure_recovery(db_session: AsyncSession, test_owner: User):
-    class FailingTTS(CartesiaTTSAdapter):
-        async def synthesize(self, text: str, voice_id: str | None = None) -> bytes:
-            raise RuntimeError("TTS rate limit exceeded")
-
-    session = CallSession(
-        call_id="call_fail_tts",
-        caller_number="+15551234567",
-        user_id=test_owner.id,
-        stt_adapter=DeepgramSTTAdapter(),
-        tts_adapter=FailingTTS(),
-    )
-    with pytest.raises(RuntimeError):
-        await session.process_caller_audio(b"audio", db_session=db_session)
-
-
-# 15. Caller interruption test
-@pytest.mark.asyncio
-async def test_e2e_15_caller_interruption(db_session: AsyncSession, test_owner: User):
+async def test_e2e_13_caller_interruption(db_session: AsyncSession, test_owner: User):
     session = CallSession(
         call_id="call_interrupt_015",
         caller_number="+15553214321",
         user_id=test_owner.id,
-        stt_adapter=DeepgramSTTAdapter(),
-        tts_adapter=CartesiaTTSAdapter(),
     )
-    turn1 = await session.process_caller_audio(b"Turn 1 audio", db_session=db_session)
+    turn1 = await session.process_turn("Turn 1 audio", db_session=db_session)
     # Caller interrupts before playback finishes
-    turn2 = await session.process_caller_audio(b"Turn 2 interrupted audio", db_session=db_session)
+    turn2 = await session.process_turn("Turn 2 interrupted audio", db_session=db_session)
     assert session.turn_count == 2
     assert len(session.chat_history) == 4
 
 
-# 16. Simultaneous calls test (isolated sessions)
+# 14. Simultaneous calls test (isolated sessions)
 @pytest.mark.asyncio
-async def test_e2e_16_simultaneous_calls(db_session: AsyncSession, test_owner: User):
-    stt = DeepgramSTTAdapter()
-    tts = CartesiaTTSAdapter()
-    session_a = CallSession("simul_a", "+15551110001", test_owner.id, stt, tts)
-    session_b = CallSession("simul_b", "+15551110002", test_owner.id, stt, tts)
+async def test_e2e_14_simultaneous_calls(db_session: AsyncSession, test_owner: User):
+    session_a = CallSession("simul_a", "+15551110001", test_owner.id)
+    session_b = CallSession("simul_b", "+15551110002", test_owner.id)
 
-    task_a = session_a.process_caller_audio(b"A audio", db_session)
-    task_b = session_b.process_caller_audio(b"B audio", db_session)
+    task_a = session_a.process_turn("A audio", db_session)
+    task_b = session_b.process_turn("B audio", db_session)
 
     res_a, res_b = await asyncio.gather(task_a, task_b)
     assert res_a is not None
