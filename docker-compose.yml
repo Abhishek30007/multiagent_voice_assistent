@@ -109,21 +109,8 @@ services:
     restart: always
     ports:
       - "127.0.0.1:3000:80"
-    volumes:
-      - ./.tunnel:/etc/nginx/tunnel:ro
     depends_on:
       - backend
-
-  # Public link through Cloudflare. Off by default; scripts/share_demo.ps1 turns it on.
-  # It points at port 8081, the password-protected copy of the dashboard.
-  tunnel:
-    image: cloudflare/cloudflared:latest
-    container_name: personal_ai_twin_tunnel
-    profiles: ["tunnel"]
-    restart: "no"
-    command: tunnel --no-autoupdate --url http://frontend:8081
-    depends_on:
-      - frontend
 
 volumes:
   postgres_data:
