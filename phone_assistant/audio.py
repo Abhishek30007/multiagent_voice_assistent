@@ -28,10 +28,13 @@ class CallAudio:
         self._lock = threading.Lock()
         self._heard = np.zeros(0, dtype=np.float32)
         self._last_sound = time.monotonic()
+        self._gap_filled = 0.0  # seconds of silence made up since the last sound
         self._to_play = np.zeros(0, dtype=np.float32)
+        self.began: float | None = None  # when the sound that is playing started
         self._hear_rate, self._hear_channels = int(hear["defaultSampleRate"]), hear["maxInputChannels"]
         self._speak_rate, self._speak_channels = int(speak["defaultSampleRate"]), min(2, speak["maxOutputChannels"])
         self._streams = []
+        self._speak_delay = 0.0  # seconds Windows needs to play what it is given
         try:
             self._streams.append(self._audio.open(
                 format=pyaudio.paFloat32, channels=self._hear_channels, rate=self._hear_rate, input=True,
@@ -41,6 +44,7 @@ class CallAudio:
                 format=pyaudio.paFloat32, channels=self._speak_channels, rate=self._speak_rate, output=True,
                 output_device_index=speak["index"], frames_per_buffer=self._speak_rate // 50, stream_callback=self._on_play,
             ))
+            self._speak_delay = self._streams[1].get_output_latency()
         except Exception:
             self.close()
             raise
@@ -50,12 +54,14 @@ class CallAudio:
         mono = resample(mono, self._hear_rate, RATE)
         with self._lock:
             self._heard = np.concatenate([self._heard, mono])
-            self._last_sound = time.monotonic()
+            self._last_sound, self._gap_filled = time.monotonic(), 0.0
         return None, pyaudio.paContinue
 
     def _on_play(self, data, frame_count, time_info, status):
         with self._lock:
             now, self._to_play = self._to_play[:frame_count], self._to_play[frame_count:]
+            if len(now) and self.began is None:
+                self.began = time.monotonic() + self._speak_delay
         out = np.zeros(frame_count, dtype=np.float32)
         out[: len(now)] = now
         return np.repeat(out, self._speak_channels).tobytes(), pyaudio.paContinue
@@ -67,16 +73,26 @@ class CallAudio:
                 if len(self._heard) >= FRAME:
                     frame, self._heard = self._heard[:FRAME], self._heard[FRAME:]
                     return frame
-                silent = time.monotonic() - self._last_sound > SILENCE_AFTER
+                # Silence is made up as fast as time passes, so the end of a sentence is noticed without delay.
+                gap = time.monotonic() - self._last_sound
+                silent = gap > SILENCE_AFTER and self._gap_filled + FRAME / RATE <= gap
+                if silent:
+                    self._gap_filled += FRAME / RATE
             if silent:
-                time.sleep(FRAME / RATE)
                 return np.zeros(FRAME, dtype=np.float32)
             time.sleep(0.005)
 
     def play(self, samples: np.ndarray, rate: int) -> None:
         samples = resample(samples, rate, self._speak_rate)
         with self._lock:
+            if not len(self._to_play):
+                self.began = None
             self._to_play = np.concatenate([self._to_play, samples])
+
+    def behind(self) -> float:
+        """Seconds of the caller's sound that wait to be read."""
+        with self._lock:
+            return len(self._heard) / RATE
 
     def seconds_left(self) -> float:
         with self._lock:

@@ -7,7 +7,7 @@
 [![Redis](https://img.shields.io/badge/Redis-7-DC382D.svg)](https://redis.io/)
 [![React](https://img.shields.io/badge/React-18-61DAFB.svg)](https://react.dev/)
 
-A personal AI phone representative for **Abhishek**. When someone calls Abhishek's own number and he does not pick up, the assistant answers on his laptop, says that it is an AI assistant, understands the caller, and answers only from his Gmail and Google Calendar. It can also take a message.
+A personal AI phone representative for **Abhishek**. When someone calls Abhishek's own number and he does not pick up, the assistant answers on his laptop, says that it is an AI assistant, understands the caller, and answers only from his Gmail, his Google Calendar, and his resume and portfolio. It can also take a message.
 
 The calls cost nothing extra: the laptop acts as a Bluetooth headset for the phone, and speech recognition and the voice run on the laptop.
 
@@ -30,6 +30,7 @@ phone_assistant (runs on Windows)
         ▼
 FastAPI backend + LangGraph agents (Docker)
  ├── Supervisor Agent (what the caller wants, messages, prompt injection filter)
+ ├── Profile Agent (projects, skills, experience and education from the resume and portfolio)
  ├── Calendar Agent (free/busy worked out from the calendar)
  ├── Gmail Agent (searches the synced emails)
  ├── Evidence Validation Agent (no evidence, no claim)
@@ -37,7 +38,7 @@ FastAPI backend + LangGraph agents (Docker)
  └── Response Agent (Gemini, with a built-in answer if Gemini is slow or down)
         │
         ▼
-PostgreSQL: emails, events and call log, synced from Google every 15 minutes and whenever a call comes in
+PostgreSQL: resume and portfolio facts, call log, and emails and events synced from Google every 15 minutes and whenever a call comes in
 ```
 
 ---
@@ -88,10 +89,10 @@ multiagent_voice_call/
 │   ├── services/             Google sign-in, Gmail and Calendar sync
 │   └── voice/session.py      one phone call: history, interruptions, messages
 ├── phone_assistant/          answers and places real calls (runs on Windows, not in Docker)
+├── profile/                  resume and portfolio facts for callers (profile.json is not in git)
 ├── frontend/                 React dashboard
 ├── alembic/                  database migrations
-├── scripts/                  sound check for calls, demo link, Google Cloud deploy
-├── docs/
+├── scripts/                  sound check for calls
 └── tests/
 ```
 
@@ -113,6 +114,7 @@ python -m phone_assistant --answer always   answers every call right away
 python -m phone_assistant --answer ask      answers only when you press A
 python -m phone_assistant --answer phone    your phone's auto answer picks up, and the assistant talks
 python -m phone_assistant --try             talk to it with the laptop's microphone, without a phone call
+python -m phone_assistant --times           shows how fast it has answered so far
 python -m phone_assistant --fix-microphone  puts your own microphone back, if it stayed on VB-CABLE
 ```
 
@@ -120,11 +122,27 @@ While the phone rings, press **A** to hand the call over or **M** to take it you
 
 Callers never hear about emails that contain codes, passwords or banking details.
 
+### How Fast It Answers
+
+The time runs from the caller's last word to the first sound of the answer on this PC. The caller hears it a little later, because of Bluetooth and the phone network. Every answer is timed in `logs/answer_times.csv`, and `python -m phone_assistant --times` sums it up, with real calls apart from practice.
+
+The work starts 0.16 seconds into a pause, before it is certain that the caller has finished: the words are written down, the agents are asked, and the first words of the answer are turned into voice. If the caller goes on, that answer is dropped and the whole question is asked again. A question that sounds complete is answered after about 0.55 seconds of silence, other sentences after 0.75, and one that stops at a word such as "on" or "about" after 1 second.
+
+Questions that need Gemini, such as most email questions, take longer.
+
+### Answers from Your Resume and Portfolio
+
+Callers can ask about projects, skills, experience, education and achievements. The facts are in `profile/profile.json`, which stays out of git; `profile/profile.example.json` shows the format. After changing it, run `docker compose restart backend`, which puts the new facts into the database.
+
+- `spoken` is the short answer the assistant says first. `details` are used for "tell me more" and for harder questions, which Gemini words.
+- `names` are other ways people say the title. `tech` answers questions such as "does he know Python?".
+- Leave out your phone number, email and address, because the assistant may say anything in this file.
+
 ### Call Someone from the Dashboard
 
 With `phone_assistant` running, open `http://localhost:3000`, type a full phone number under **Call someone** and confirm. The laptop dials it through Phone Link, from your own number, and the assistant starts talking when they pick up. The conversation shows on the dashboard, with a **Hang up** button.
 
-Windows must open phone links with Phone Link: **Settings > Apps > Default apps**, search for `TEL`, choose Phone Link. If the assistant stays silent after they answer, press **A** in its window. This works only from the dashboard on this PC, never through the public link.
+Windows must open phone links with Phone Link: **Settings > Apps > Default apps**, search for `TEL`, choose Phone Link. If the assistant stays silent after they answer, press **A** in its window.
 
 ### Backend and Dashboard with Docker Compose
 
@@ -169,22 +187,6 @@ The ports are open to this PC only. The Docker database starts empty: connect Go
    ```
    Open [http://localhost:3000](http://localhost:3000) to view the dashboard.
 
-### Public demo link (Cloudflare Tunnel)
-
-With Docker Desktop running, in PowerShell:
-
-```powershell
-powershell -ExecutionPolicy Bypass -File scripts\share_demo.ps1
-```
-
-This starts the stack and prints an `https://….trycloudflare.com` link, a user name and a password. Both the link and the password change every time. It checks that the link refuses visitors without the password before showing it. Cloudflare can currently take up to about 20 minutes to publish a new link ([cloudflared #1835](https://github.com/cloudflare/cloudflared/issues/1835)), so start it well before a demo. Close the link with:
-
-```powershell
-powershell -ExecutionPolicy Bypass -File scripts\share_demo.ps1 -Stop
-```
-
-Anyone with the password sees everything the dashboard shows, including synced email and calendar data. Google sign-in works only from `http://localhost:3000` on this PC, not through the public link.
-
 ---
 
 ## 5. Running the Tests
@@ -195,10 +197,3 @@ python -m pytest
 ```
 
 The tests use in-memory SQLite databases and make no calls to Google or Gemini.
-
----
-
-## 6. More
-
-- [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md), [docs/HLD.md](docs/HLD.md) and [docs/PRD.md](docs/PRD.md): design
-- [docs/GCP_DEPLOYMENT.md](docs/GCP_DEPLOYMENT.md): running the backend on Google Cloud

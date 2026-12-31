@@ -11,7 +11,7 @@ const STATUS: Record<string, string> = {
 
 const cleanNumber = (text: string) => text.replace(/[\s().-]/g, '');
 
-/** Calls a number from the owner's phone. The server refuses this on the public demo link, and then nothing is shown. */
+/** Calls a number from the owner's phone through Phone Link. */
 export const PhoneCallPanel: React.FC<{ onCallEnded: () => void }> = ({ onCallEnded }) => {
   const [state, setState] = useState<OutgoingState | null>(null);
   const [number, setNumber] = useState('');

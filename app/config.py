@@ -24,7 +24,6 @@ class Settings(BaseSettings):
     DATABASE_URL: str = "sqlite+aiosqlite:///./personal_ai_twin.db"
     DATABASE_SYNC_URL: str = "sqlite:///./personal_ai_twin.db"
     FRONTEND_URL: str = "http://localhost:3000"
-    SERVE_FRONTEND: bool = False
     REDIS_URL: str = "redis://localhost:6379/0"
 
     GOOGLE_CLIENT_ID: str = ""

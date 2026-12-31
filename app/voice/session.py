@@ -6,7 +6,7 @@ from typing import Any, Dict, List, Optional
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.agent.graph import personal_ai_graph
-from app.agent.nodes import hear_owner_name
+from app.agent.nodes import ASKED_GEMINI, hear_owner_name
 from app.agent.state import new_agent_state
 from app.config import logger
 from app.models import CallLog
@@ -35,11 +35,27 @@ class CallSession:
         self._active_turn_task: Optional[asyncio.Task] = None
         self._active_turn_id = 0
         self._pending_response_text = ""
+        self._before_turn: Optional[tuple] = None  # history, messages and turn count as they were before the latest turn
 
     def _append_history(self, role: str, content: str) -> None:
         self.chat_history.append({"role": role, "content": content})
         if len(self.chat_history) > MAX_CHAT_HISTORY_MESSAGES:
             self.chat_history = self.chat_history[-MAX_CHAT_HISTORY_MESSAGES:]
+
+    async def forget_last_turn(self) -> None:
+        """The caller went on talking before they heard the answer, so their whole question is asked again."""
+        self._active_turn_id += 1
+        if self._active_turn_task and not self._active_turn_task.done():
+            self._active_turn_task.cancel()
+            await asyncio.gather(self._active_turn_task, return_exceptions=True)
+        self._active_turn_task = None
+        self._pending_response_text = ""
+        if self._before_turn:
+            self.chat_history, self.caller_messages, self.turn_count = self._before_turn
+            self._before_turn = None
+
+    def remember_before_turn(self) -> None:
+        self._before_turn = [dict(m) for m in self.chat_history], list(self.caller_messages), self.turn_count
 
     async def handle_barge_in(self, spoken_text: Optional[str] = None) -> Dict[str, Any]:
         cancelled = False
@@ -118,6 +134,8 @@ class CallSession:
             "evidence_used": res.get("sources_used", []),
             "caller_message": res.get("caller_message"),
             "audit_trail": res.get("audit_trail", []),
+            "route": res.get("route"),
+            "gemini": ASKED_GEMINI in res.get("audit_trail", []),
             "latency_ms": latency_ms,
             "is_safe": res.get("is_safe", True),
             "interrupted": False,

@@ -3,7 +3,6 @@
 .env.*
 !.env.example
 *.db
-.tunnel
 *.sqlite3
 
 # Build/dev clutter
@@ -13,5 +12,4 @@
 **/__pycache__
 frontend/node_modules
 frontend/dist
-docs
 tests

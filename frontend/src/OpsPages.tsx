@@ -176,7 +176,7 @@ export const SettingsPage: React.FC<{ auth: AuthStatus | null; onRefreshStatus: 
     setSyncing(true);
     setNotice({ kind: 'ok', text: 'Sync queued in the background. Checking status…' });
     try {
-      await api.triggerSync('all');
+      await api.triggerSync();
       setTimeout(() => { void loadSync(); void onRefreshStatus(); }, 2000);
     } catch (err) {
       setNotice({ kind: 'err', text: err instanceof Error ? err.message : 'Sync failed to start.' });

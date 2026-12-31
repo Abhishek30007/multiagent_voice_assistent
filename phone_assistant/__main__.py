@@ -6,6 +6,7 @@ Answers your phone calls with your AI agents, through Windows Phone Link.
     python -m phone_assistant --answer ask      answers only when you press A
     python -m phone_assistant --answer phone    your phone's own auto answer picks up, and the assistant talks
     python -m phone_assistant --try             talk to it with the laptop's microphone, without a phone call
+    python -m phone_assistant --times           shows how fast it has answered so far
     python -m phone_assistant --fix-microphone  puts your own microphone back, if it stayed on VB-CABLE
 
 You can also call someone from the dashboard, and the assistant talks to them.
@@ -23,6 +24,7 @@ import time
 import urllib.request
 import uuid
 
+from phone_assistant import timing
 from phone_assistant.audio import CallAudio, find_devices
 from phone_assistant.conversation import GREETING, Conversation
 from phone_assistant.dashboard import Dashboard
@@ -44,6 +46,7 @@ def options():
     p.add_argument("--hear", default="speaker", help='where the caller is heard: "speaker", "microphone" or a device name')
     p.add_argument("--backend", default="http://127.0.0.1:8000")
     p.add_argument("--try", dest="practice", action="store_true", help="talk to it without a phone call")
+    p.add_argument("--times", action="store_true", help="show how fast it has answered so far, and stop")
     p.add_argument("--fix-microphone", action="store_true", help="put your own microphone back and stop")
     return p.parse_args()
 
@@ -76,7 +79,7 @@ async def talk(args, ears, voice, hear: str, speak: str, caller: str, still_conn
     audio = CallAudio(*find_devices(hear, speak))
     try:
         call_id = f"phone_{uuid.uuid4().hex[:12]}"
-        return await Conversation(audio, ears, voice, args.backend, call_id, caller, still_connected, show, greeting).run()
+        return await Conversation(audio, ears, voice, args.backend, call_id, caller, still_connected, show, greeting, real_call=not args.practice).run()
     finally:
         audio.close()
 
@@ -176,6 +179,9 @@ async def incoming(args, phone) -> str | None:
 
 async def main() -> None:
     args = options()
+    if args.times:
+        print(timing.report())
+        return
     if args.fix_microphone:
         name = restore_microphone()
         print(f"Your microphone is {name} again." if name else "Nothing to fix: VB-CABLE is not your default microphone, or no other one is connected.")

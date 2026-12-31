@@ -17,6 +17,27 @@ def is_goodbye(text: str, last_said: str = "") -> bool:
     return words <= 8 and bool(CALLER_IS_LEAVING.search(text))
 
 
+# A sentence that stops after one of these words is not finished
+GOES_ON = {
+    "a", "an", "the", "and", "or", "but", "so", "because", "if", "when", "that", "which", "while", "then", "at", "on", "in", "to", "for", "of", "from",
+    "with", "by", "about", "around", "between", "is", "are", "was", "were", "am", "does", "do", "did", "has", "have", "had", "will", "would", "can",
+    "could", "should", "his", "her", "my", "your", "our", "their", "i", "i'm", "he's", "it's", "we", "he", "uh", "um", "actually", "abhishek", "know", "whether", "wondering", "wanted", "want",
+}
+CAN_END_A_QUESTION = {"he", "abhishek", "do", "about", "from", "know", "want"}  # "Where is he?"
+QUESTION_DONE, SENTENCE_DONE, NOT_DONE = 0.55, 0.75, 1.0
+
+
+def pause_that_ends(text: str) -> float:
+    """Seconds of silence that mean the caller has finished, judged by how complete their words sound."""
+    words = re.findall(r"[a-z0-9']+", text.lower())
+    if not words:
+        return 0.0
+    is_question = text.rstrip().endswith("?")
+    if words[-1] in GOES_ON and not (is_question and len(words) > 2 and words[-1] in CAN_END_A_QUESTION):
+        return NOT_DONE
+    return QUESTION_DONE if is_question else SENTENCE_DONE
+
+
 def tidy_transcript(text: str) -> str:
     """The recognizer writes "5.30 p.m."; the calendar agent reads "5:30 pm"."""
     text = re.sub(r"\b(\d{1,2})\.(\d{2})(?=\s*[ap]\.?\s?m\b)", r"\1:\2", text, flags=re.I)
@@ -32,3 +53,10 @@ def speakable(text: str) -> str:
 
 def sentences(text: str) -> list[str]:
     return [s for s in re.split(r"(?<=[.!?])\s+(?=[\"'A-Z])", text.strip()) if s]
+
+
+def first_words_apart(parts: list[str]) -> list[str]:
+    """Cuts a long first sentence at a natural pause, so its beginning can be spoken while the rest is prepared."""
+    if parts and len(parts[0]) > 50 and (m := re.search(r"(?<=^.{15})[^,:;]*[,:;](?=\s)", parts[0])) and len(parts[0]) - m.end() > 20:
+        return [parts[0][: m.end()], parts[0][m.end():].strip(), *parts[1:]]
+    return parts

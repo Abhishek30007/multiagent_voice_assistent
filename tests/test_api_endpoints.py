@@ -69,19 +69,10 @@ async def test_email_endpoints(client: AsyncClient, db_session: AsyncSession, te
     assert data_search["total"] == 1
     assert data_search["items"][0]["message_id"] == "msg_002"
 
-    # 4. Email Stats
-    res_stats = await client.get("/api/v1/emails/stats/summary")
-    assert res_stats.status_code == 200
-    stats = res_stats.json()["data"]
-    assert stats["total_emails"] == 2
-    assert "Assessment" in stats["categories"]
-    assert "Finance" in stats["categories"]
-
 
 @pytest.mark.asyncio
-async def test_calendar_availability_endpoints(client: AsyncClient, db_session: AsyncSession, test_owner: User):
+async def test_calendar_events_endpoint(client: AsyncClient, db_session: AsyncSession, test_owner: User):
     now = datetime.datetime.now(datetime.timezone.utc)
-    # Event tomorrow from 16:00 to 17:00 UTC
     tomorrow = (now + datetime.timedelta(days=1)).replace(hour=16, minute=0, second=0, microsecond=0)
     tomorrow_end = tomorrow + datetime.timedelta(hours=1)
 
@@ -97,25 +88,8 @@ async def test_calendar_availability_endpoints(client: AsyncClient, db_session: 
     db_session.add(event)
     await db_session.commit()
 
-    # 1. Check availability during conflicting time
-    check_start = (tomorrow - datetime.timedelta(minutes=30)).strftime("%Y-%m-%dT%H:%M:%SZ")
-    check_end = (tomorrow + datetime.timedelta(minutes=30)).strftime("%Y-%m-%dT%H:%M:%SZ")
-    res_conflict = await client.get(
-        f"/api/v1/calendar/availability?start_time={check_start}&end_time={check_end}"
-    )
-    assert res_conflict.status_code == 200
-    conflict_data = res_conflict.json()["data"]
-    assert conflict_data["is_available"] is False
-    assert len(conflict_data["conflicts"]) == 1
-    assert conflict_data["conflicts"][0]["event_id"] == "cal_evt_999"
-
-    # 2. Check availability during free time
-    free_start = (tomorrow + datetime.timedelta(hours=3)).strftime("%Y-%m-%dT%H:%M:%SZ")
-    free_end = (tomorrow + datetime.timedelta(hours=4)).strftime("%Y-%m-%dT%H:%M:%SZ")
-    res_free = await client.get(
-        f"/api/v1/calendar/availability?start_time={free_start}&end_time={free_end}"
-    )
-    assert res_free.status_code == 200
-    free_data = res_free.json()["data"]
-    assert free_data["is_available"] is True
-    assert len(free_data["conflicts"]) == 0
+    res = await client.get("/api/v1/calendar/events")
+    assert res.status_code == 200
+    data = res.json()
+    assert data["total"] == 1
+    assert data["items"][0]["event_id"] == "cal_evt_999"

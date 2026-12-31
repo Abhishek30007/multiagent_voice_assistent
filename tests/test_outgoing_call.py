@@ -42,7 +42,7 @@ async def test_a_call_goes_to_the_laptop_once_and_reports_back(client):
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("url, headers", [
-    ("http://some-words.trycloudflare.com/api/v1/calls/outgoing", LAPTOP),  # the public demo link
+    ("http://example.com/api/v1/calls/outgoing", LAPTOP),  # a non-localhost origin
     (URL, {}),  # another website open in the same browser
 ])
 async def test_nobody_else_can_use_the_phone(client, url, headers):

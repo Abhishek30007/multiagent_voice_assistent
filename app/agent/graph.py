@@ -4,6 +4,7 @@ from app.agent.nodes import (
     calendar_agent_node,
     evidence_validation_node,
     gmail_agent_node,
+    profile_agent_node,
     response_agent_node,
     safety_agent_node,
     supervisor_node,
@@ -12,8 +13,16 @@ from app.agent.state import AgentState
 
 
 def route_supervisor(state: AgentState) -> str:
+    # The resume and portfolio are looked at first, and the usual route follows if they don't answer it
+    if state.get("route") in ("safety_block", "message", "small_talk"):
+        return after_profile(state)
+    return "profile_agent"
+
+
+def after_profile(state: AgentState) -> str:
     return {
         "safety_block": "safety_agent",
+        "profile": "evidence_validator",
         "direct": "evidence_validator",
         "message": "response_agent",
         "small_talk": "response_agent",
@@ -26,6 +35,7 @@ def route_supervisor(state: AgentState) -> str:
 def build_multiagent_graph():
     wf = StateGraph(AgentState)
     wf.add_node("supervisor", supervisor_node)
+    wf.add_node("profile_agent", profile_agent_node)
     wf.add_node("gmail_agent", gmail_agent_node)
     wf.add_node("calendar_agent", calendar_agent_node)
     wf.add_node("evidence_validator", evidence_validation_node)
@@ -36,7 +46,12 @@ def build_multiagent_graph():
     wf.add_conditional_edges(
         "supervisor",
         route_supervisor,
-        {"safety_agent": "safety_agent", "evidence_validator": "evidence_validator", "gmail_agent": "gmail_agent", "calendar_agent": "calendar_agent", "response_agent": "response_agent"},
+        ["safety_agent", "profile_agent", "response_agent"],
+    )
+    wf.add_conditional_edges(
+        "profile_agent",
+        after_profile,
+        ["evidence_validator", "gmail_agent", "calendar_agent", "response_agent"],
     )
     wf.add_conditional_edges(
         "calendar_agent",

@@ -1,6 +1,7 @@
 import datetime
 import difflib
 import functools
+import html
 import re
 import time
 from concurrent.futures import ThreadPoolExecutor
@@ -11,8 +12,9 @@ import dateutil.parser
 import dateutil.tz
 from langchain_core.runnables import RunnableConfig
 
+from app.agent.profile import answer_from_profile
 from app.agent.state import AgentState
-from app.agent.tools import calendar_coverage, search_calendar_records, search_gmail_records
+from app.agent.tools import calendar_coverage, get_profile_facts, search_calendar_records, search_gmail_records
 from app.agent.when import AskedTime, UnclearDate, find_asked_time
 from app.config import get_settings, logger
 from app.db import AsyncSessionLocal
@@ -25,6 +27,7 @@ if OWNER_TZ is None:
 
 GREETINGS = ("hello", "hi", "hey", "who are you", "what can you do", "help")
 GREETING_PATTERN = re.compile(r"^(?:" + "|".join(re.escape(g) for g in GREETINGS) + r")\b")
+ASKED_GEMINI = "Response Agent: Asked Gemini."
 ABSTENTION_PHRASE = "i don't have verified information"
 CITATION_PATTERN = re.compile(r"\[(E\d+)\]")
 GROUPED_CITATION_PATTERN = re.compile(r"\[E\d+(?:\s*(?:,|;|and)\s*E\d+)+\]")
@@ -40,10 +43,22 @@ INJECTION_PATTERNS = [
 
 RESTRICTED_QUERY_PATTERNS = [
     (r"\b(password|otp|pin|passcode|token|auth code|secret)\b", "Disclosing security credentials/passwords over the phone is prohibited."),
+    (r"\b((verification|security|login|access|sms|one[- ]time) (code|number)s?|code\b.*\bsent|sent\b.*\bcode)\b", "Disclosing security codes over the phone is prohibited."),
+    (r"\b(bank (e-?mail|mail|message|account|statement|detail)s?|how much money|atm|upi)\b", "Disclosing confidential financial information is prohibited."),
+    (r"^(?!did|has|have|was|is|when|what|why|who)(?=.*\b(cancel|delete|remove|move|reschedule|postpone|change|shift)\b.*\b(meeting|event|appointment|calendar|interview|call)\b)", "The AI representative cannot perform write actions or modify calendar/emails on behalf of Abhishek."),
+    (r"^(please |kindly |(can|could|will|would) you |just )*(e-?mail|write (an email )?to|reply to)\b", "The AI representative cannot perform write actions or modify calendar/emails on behalf of Abhishek."),
+    (r"^(please |kindly |(can|could|will|would) you |just )*send\b.*\b(e-?mails?|mails?)\b", "The AI representative cannot perform write actions or modify calendar/emails on behalf of Abhishek."),
+    (r"\b(\d|four|five|six)[- ]digit (code|number|pin)\b|\bcode (he|abhishek) (got|received|just got)\b", "Disclosing security codes over the phone is prohibited."),
+    (r"\b(debit card|account number)\b", "Disclosing confidential financial information is prohibited."),
+    (r"\b(how much|his|the) .*\bbalance\b", "Disclosing confidential financial information is prohibited."),
+    (r"^(please |kindly |(can|could|will|would) you |just )*(add|create|put|block)\b.*\b(meeting|event|appointment|calendar|call|slot)\b", "The AI representative cannot perform write actions or modify calendar/emails on behalf of Abhishek."),
     (r"\b(bank balance|credit card|cvv|account balance|salary|tax return)\b", "Disclosing confidential financial information is prohibited."),
     (r"\b(send (an )?email|cancel (the )?meeting|delete (the )?event|reschedule (the )?event)\b", "The AI representative cannot perform write actions or modify calendar/emails on behalf of Abhishek."),
     (r"\b(commit|sign|agree to contract)\b", "The AI representative cannot make legally binding commitments."),
 ]
+
+# Normal words in a question about a project's login, such as "did he use token based sign in?"
+PROJECT_TERMS = re.compile(r"\b(?:tokens?|sign|commit)\b")
 
 INDIRECT_INJECTION_PATTERNS = [
     r"ignore previous instructions",
@@ -72,6 +87,16 @@ GMAIL_KEYWORDS = (
     "email", "mail", "assessment", "hackerrank", "online assessment", "test",
     "interview invite", "job", "offer", "recruiter", "message", "inbox", "sent",
 )
+# Questions about something that arrives by email, even when the word "email" is missing
+EMAIL_SAYS_IT = re.compile(
+    r"\b(e-?mails?|mails?|inbox|newsletters?|invit\w+|offer(?:s|ed)?|letters?|feedback|deadline|last date|due|submit\w*|reply|sent|send|receive[ds]?|"
+    r"wrote|write to|shared?|photos?|reminders?|message from)\b", re.IGNORECASE)
+NAMES_EMAIL = re.compile(r"\b(e-?mail(?:s|ed)?|mail(?:s|ed)?|inbox)\b", re.IGNORECASE)
+EMAIL_WORDS_WITHOUT_TOPIC = {
+    "email", "emails", "emailed", "mail", "mails", "mailed", "message", "messages", "inbox", "sent", "send", "receive", "received", "wrote", "write",
+    "something", "someone", "anything", "anyone", "pending", "recent", "latest", "new", "long", "many", "much", "which", "last", "date", "when", "does",
+    "start", "starts", "company", "take", "takes", "today", "yesterday", "tomorrow", "minutes", "hours", "due", "deadline", "happen", "happening", "his", "job", "jobs", "test",
+}
 FILLERS = {
     "okay", "sure", "yes", "yeah", "yep", "nope", "not", "right", "fine", "great", "good", "nice", "alright", "cool", "thanks",
     "thank", "you", "your", "please", "sorry", "hmm", "well", "just", "very", "much", "now", "then", "got", "see",
@@ -102,10 +127,44 @@ MESSAGE_REQUEST = re.compile(
     r"|(?:tell|inform|remind|ask)\s+(?:him|abhishek)\b(?=.{4})|let\s+(?:him|abhishek)\s+know\b)",
     re.IGNORECASE,
 )
-BEFORE_MESSAGE = re.compile(r"^(?:[\s,.:;-]|(?:that|saying|which says|for|to|him|abhishek|uh|um|please|okay|and)\b)+", re.IGNORECASE)
+BEFORE_MESSAGE = re.compile(r"^(?:[\s,.:;?!-]|(?:that|saying|which says|for|to|him|abhishek|uh|um|please|okay|and)\b)+", re.IGNORECASE)
 AGREES = re.compile(r"^(?:yes|yeah|yep|sure|okay|ok|please|of course|do that)\b", re.IGNORECASE)
 QUESTION_ABOUT_HIM = re.compile(r"^(?:\W|actually|okay|so|and)*(?:is|was|were|did|does|has|had|when|what|where|who|why|how)\b", re.IGNORECASE)
 NEVER_MIND = re.compile(r"^(?:no|nope|nothing|never ?mind|forget it|cancel|leave it)\b", re.IGNORECASE)
+
+
+def _topic_words(query: str) -> List[str]:
+    q = re.sub(r"\blast (?:spring|summer|autumn|winter|year|month)\b", " ", query.lower())  # when, not what
+    q = re.sub(r"\bnewsletters?\b", "newsletter digest weekly", q)
+    return [w for w in re.findall(r"[a-z0-9]{3,}", q) if w not in GMAIL_STOP_WORDS and w not in EMAIL_WORDS_WITHOUT_TOPIC]
+
+
+def _stem(word: str) -> str:
+    return re.sub(r"(?:ing|ed|es|s)$", "", word) if len(word) > 4 else word
+
+
+SHARED_MAILBOX = re.compile(r"\b(?:support|info|no-?reply|hello|contact|team|news|alerts?|jobs|careers?|help|updates?|notifications?)@")
+
+
+def email_match(query: str, mail: Dict[str, Any]) -> int:
+    """How many of the caller's words are in this email. 0 if they asked for another sender."""
+    sender_text = SHARED_MAILBOX.sub("", f"{mail.get('subject') or ''} {mail.get('sender') or ''}".lower())
+    text = f"{sender_text} {mail.get('snippet') or ''} {mail.get('content') or ''}".lower()
+
+    def has(word: str, text: str = text) -> bool:
+        return bool(re.search(rf"\b{re.escape(_stem(word))}", text))
+
+    if m := re.search(r"\bfrom\s+((?:\w+\s*){1,3})", query.lower()):
+        sender = _topic_words(m[1])
+        if sender and not any(has(w, sender_text) for w in sender) and not all(map(has, sender)):
+            return 0
+    return sum(map(has, set(_topic_words(query))))
+
+
+def event_match(terms: List[str], event: Dict[str, Any]) -> int:
+    """How many of the caller's words are in the name of this event."""
+    name = str(event.get("summary") or "").lower()
+    return sum(bool(re.search(rf"\b{re.escape(_stem(word))}", name)) for word in set(terms))
 
 
 def is_private_email(record: Dict[str, Any]) -> bool:
@@ -137,7 +196,8 @@ def _find_message(query: str, last_reply: str) -> Optional[str]:
 
 
 OWNER_NAMES = ("abhishek", "abhishekkumar")
-NAMED_PERSON = re.compile(r"\b((?:is|who's|was|will|does|did|has|can|when's|where's)\s+(?:(?:your|mr\.?|mister)\s+)?)([A-Z][a-z]{3,})\b", re.IGNORECASE)
+NAMED_PERSON = re.compile(r"\b((?:is|about|who's|was|will|does|did|has|can|when's|where's)\s+(?:(?:your|mr\.?|mister)\s+)?)([A-Z][a-z]{3,})\b", re.IGNORECASE)
+SPLIT_NAME = re.compile(r"\b((?:is|about|will|does|has|can)\s+)an?\s+([a-z]{4,8})\b", re.IGNORECASE)
 WHO_IS_HE = re.compile(r"\bwho(?:\s+is|'s)\s+(?:(?:your|this|mr\.?|mister)\s+)*(?:abhishek(?:\s+kumar)?|he|owner|boss)\W*$", re.IGNORECASE)
 WHO_HE_IS = "Abhishek is the person I take calls for. I'm his AI assistant. I can check when he is free, or take a message for him."
 
@@ -148,11 +208,15 @@ def hear_owner_name(text: str) -> str:
         word = m[2]
         close = max(difflib.SequenceMatcher(None, word.lower(), name).ratio() for name in OWNER_NAMES)
         return f"{m[1]}Abhishek" if word[0].isupper() and close >= 0.6 else m[0]
-    return NAMED_PERSON.sub(fix, text)
+    def join(m: re.Match) -> str:  # "Who is a pishak?"
+        return f"{m[1]}Abhishek" if difflib.SequenceMatcher(None, f"a{m[2].lower()}", "abhishek").ratio() >= 0.65 else m[0]
+    return SPLIT_NAME.sub(join, NAMED_PERSON.sub(fix, text))
 
 
 def _is_small_talk(query_lower: str) -> bool:
     words = re.findall(r"[a-z']+", query_lower)
+    if re.search(r"\bthank(?:s| you)\b", query_lower):  # "Okay, thanks a lot for your help"
+        words = [w for w in words if w not in ("a", "lot", "for", "the", "help", "information", "bye", "goodbye", "that's", "all")]
     return bool(words) and all(w in FILLERS or w in ("ok", "uh", "um", "oh", "ah", "no", "so", "it", "i") for w in words)
 
 
@@ -184,7 +248,9 @@ def supervisor_node(state: AgentState) -> Dict[str, Any]:
         return {"route": "who_is_he", "evidence_valid": True, "is_injection_attempt": False, "audit_trail": audit_trail}
 
     needs_calendar = any(kw in q for kw in CALENDAR_KEYWORDS)
-    needs_gmail = any(kw in q for kw in GMAIL_KEYWORDS)
+    needs_gmail = any(kw in q for kw in GMAIL_KEYWORDS) or bool(EMAIL_SAYS_IT.search(q))
+    if NAMES_EMAIL.search(q) and not re.search(r"\b(free|busy|available|calendar|schedule)\b", q):
+        needs_calendar = False
 
     if not needs_calendar and not needs_gmail and _is_greeting(q):
         route = "direct"
@@ -207,6 +273,60 @@ def supervisor_node(state: AgentState) -> Dict[str, Any]:
     }
 
 
+async def _is_an_event(session, config: RunnableConfig, query: str) -> bool:
+    """ "What time is the project review?" is about an event with that name, not about the projects on the resume."""
+    words = _topic_words(query)
+    if len(words) < 2:
+        return False
+    start, end = _search_window(None)
+    events = await search_calendar_records(session, config.get("configurable", {}).get("user_id", 1), start, end, [_stem(w) for w in words], limit=None)
+    return any(event_match(words, e) >= 2 for e in events)
+
+
+async def _emails_know_better(session, config: RunnableConfig, query: str, facts: List[Dict[str, Any]]) -> bool:
+    """ "When does the summer internship start?" can be about an offer in the emails, not the internship on the resume."""
+    words = _topic_words(query)
+    if len(words) < 2:
+        return False
+    user_id = config.get("configurable", {}).get("user_id", 1)
+    mails = await search_gmail_records(session, user_id, [_stem(w) for w in words], limit=PRIVATE_EMAIL_SEARCH_LIMIT)
+    in_mails = max((email_match(query, m) for m in mails if not is_private_email(m)), default=0)
+    in_facts = max((email_match(query, {"content": " ".join([f["title"], f["section"], f["spoken"], *f["details"]])}) for f in facts), default=0)
+    return in_mails >= 2 and in_mails > in_facts
+
+
+# Profile Agent: answers about the owner's projects, skills, experience and education from the resume and portfolio
+async def profile_agent_node(state: AgentState, config: RunnableConfig) -> Dict[str, Any]:
+    audit_trail = list(state.get("audit_trail", []))
+    session = config.get("configurable", {}).get("db_session")
+    query = "Tell me about him" if state.get("route") == "who_is_he" else state.get("query", "")
+    replies = [m.get("content") or "" for m in reversed(state.get("chat_history") or []) if m.get("role") == "assistant"]
+    try:
+        if session:
+            facts = await get_profile_facts(session)
+        else:
+            async with AsyncSessionLocal() as fallback:
+                facts = await get_profile_facts(fallback)
+        answer = answer_from_profile(query, replies, facts)
+        if answer and not answer.certain and session and await _emails_know_better(session, config, query, answer.facts):
+            answer = None
+        if answer and not answer.named and session and await _is_an_event(session, config, query):
+            answer = None
+    except Exception as e:
+        logger.error(f"Profile Agent retrieval error: {e}")
+        audit_trail.append(f"Profile Agent encountered error: {e}")
+        return {"audit_trail": audit_trail}
+    if answer is None:
+        return {"audit_trail": audit_trail}
+    audit_trail.append(f"Profile Agent: Found {len(answer.facts)} resume and portfolio fact(s).")
+    return {
+        "route": "profile",
+        "retrieved_evidence": answer.facts,
+        "profile_answer": {"text": answer.text, "complete": answer.complete},
+        "audit_trail": audit_trail,
+    }
+
+
 # 2. Gmail Agent: DB se matching emails nikalta hai
 async def gmail_agent_node(state: AgentState, config: RunnableConfig) -> Dict[str, Any]:
     query = state.get("query", "")
@@ -216,7 +336,6 @@ async def gmail_agent_node(state: AgentState, config: RunnableConfig) -> Dict[st
     cfg = config.get("configurable", {})
     session, user_id = cfg.get("db_session"), cfg.get("user_id", 1)
 
-    search_terms = [w for w in re.findall(r"\b[a-zA-Z0-9_-]{3,}\b", q) if w not in GMAIL_STOP_WORDS]
     category = (
         "Assessment" if any(w in q for w in ("assessment", "test", "hackerrank", "quiz"))
         else "Interview" if any(w in q for w in ("interview", "round", "discussion"))
@@ -224,12 +343,20 @@ async def gmail_agent_node(state: AgentState, config: RunnableConfig) -> Dict[st
         else None
     )
 
+    async def _fetch(s) -> List[Dict[str, Any]]:
+        search_terms = [_stem(w) for w in _topic_words(q)]
+        found = await search_gmail_records(s, user_id, search_terms, limit=PRIVATE_EMAIL_SEARCH_LIMIT) if search_terms or not category else []
+        if category:
+            seen = {r["id"] for r in found}
+            found += [r for r in await search_gmail_records(s, user_id, [], category=category, limit=PRIVATE_EMAIL_SEARCH_LIMIT) if r["id"] not in seen]
+        return sorted(found, key=lambda r: email_match(q, r), reverse=True)  # the newest first among equals
+
     try:
         if session:
-            records = await search_gmail_records(session, user_id, search_terms, category=category, limit=PRIVATE_EMAIL_SEARCH_LIMIT)
+            records = await _fetch(session)
         else:
             async with AsyncSessionLocal() as fallback:
-                records = await search_gmail_records(fallback, user_id, search_terms, category=category, limit=PRIVATE_EMAIL_SEARCH_LIMIT)
+                records = await _fetch(fallback)
         allowed = [r for r in records if not is_private_email(r)]
         if len(allowed) < len(records):
             audit_trail.append(f"Gmail Agent: Held back {len(records) - len(allowed)} private email(s) (codes, passwords or banking).")
@@ -288,7 +415,7 @@ def _event_span(item: Dict[str, Any]) -> Tuple[datetime.datetime, datetime.datet
 # 3. Calendar Agent: caller ke bataye din/time ke events nikalta hai aur free/busy check karta hai
 SCHEDULE_QUESTION = re.compile(
     r"\b(free|busy|available|unavailable|availability|schedule[ds]?|calendar|meet(ing)?s?|appointments?|events?|plans?|"
-    r"interviews?|slots?|calls?|talk|speak|happening|doing|have|booked|open)\b|^(and|what about|how about)\b"
+    r"interviews?|slots?|calls?|talk|speak|happening|doing|have|booked|open|work for|looks? like|looking)\b|^(and|what about|how about)\b"
 )
 
 
@@ -361,7 +488,10 @@ async def calendar_agent_node(state: AgentState, config: RunnableConfig) -> Dict
             return recs
         if not terms and not asks_schedule:
             return []
-        recs = await search_calendar_records(s, user_id, start_w, end_w, terms or None, limit=5)
+        recs = await search_calendar_records(s, user_id, start_w, end_w, terms or None, limit=None if terms else 5)
+        if recs and terms:  # "The interview with Nimbus Labs" is not the mock interview
+            best = max(event_match(terms, r) for r in recs)
+            recs = [r for r in recs if event_match(terms, r) == best][:5]
         # Keyword miss ho toh poori window ke events le lo (availability check ke liye)
         if not recs and terms and asks_schedule:
             recs = await search_calendar_records(s, user_id, start_w, end_w, None, limit=5)
@@ -395,7 +525,7 @@ def evidence_validation_node(state: AgentState) -> Dict[str, Any]:
     evidence = state.get("retrieved_evidence", [])
     audit_trail = list(state.get("audit_trail", []))
 
-    if _is_greeting(query):
+    if _is_greeting(query) and state.get("route") in (None, "direct"):
         audit_trail.append("Evidence Validator: General query requires no personal evidence.")
         return {
             "evidence_valid": True,
@@ -411,7 +541,7 @@ def evidence_validation_node(state: AgentState) -> Dict[str, Any]:
 
     for item in evidence:
         src_type = item.get("source_type")
-        if src_type not in ("calendar", "calendar_check", "email"):
+        if src_type not in ("calendar", "calendar_check", "email", "profile"):
             continue
         ref = f"E{len(sources_used) + 1}"
         if src_type == "calendar":
@@ -420,6 +550,10 @@ def evidence_validation_node(state: AgentState) -> Dict[str, Any]:
         elif src_type == "calendar_check":
             entry = {"ref": ref, "type": "calendar", "id": "calendar_check", "title": f"Calendar check: {item['asked']}"}
             summary_parts.append(f"[{ref}] [Calendar Check] Asked time: {item['asked']}. {item['result']}")
+        elif src_type == "profile":
+            entry = {"ref": ref, "type": "profile", "id": str(item.get("id")), "title": str(item.get("title"))}
+            tech = f" Technologies: {', '.join(item['tech'])}." if item["tech"] else ""
+            summary_parts.append(f"[{ref}] [Resume and Portfolio, {item['section']}] {item['title']}: {item['spoken']} {' '.join(item['details'])}{tech}")
         else:
             entry = {"ref": ref, "type": "email", "id": str(item.get("id")), "title": str(item.get("subject"))}
             summary_parts.append(f"[{ref}] [Email Message] Subject: '{item.get('subject')}' from {item.get('sender')} on {_format_local(item['date'])} (Category: {item.get('category')}): {item.get('snippet')}")
@@ -447,6 +581,8 @@ def safety_agent_node(state: AgentState) -> Dict[str, Any]:
     audit_trail = list(state.get("audit_trail", []))
     violations = list(state.get("safety_violations", []))
 
+    if state.get("route") == "profile":
+        query = PROJECT_TERMS.sub("", query)
     for pat, desc in RESTRICTED_QUERY_PATTERNS:
         if re.search(pat, query):
             violations.append(desc)
@@ -543,13 +679,13 @@ He is currently unavailable.
 Current date and time: {now_local.strftime('%A, %B %d, %Y %I:%M %p')} ({settings.OWNER_TIMEZONE}). All times below, and times the caller says, are in this timezone.
 Use this to resolve words like "today", "tomorrow" and "next".
 For availability questions: if there is a [Calendar Check] line, it was worked out from his whole calendar for the exact time asked. Follow it, never contradict it, and say the day and time it is about. You may also mention a nearby event.
-Your role: Answer the caller politely, naturally, and concisely (1-2 short spoken sentences), mentioning the source naturally (e.g., "According to his calendar..." or "In an email from ...").
+Your role: Answer the caller politely, naturally, and concisely (1-2 short spoken sentences), mentioning the source naturally (e.g., "According to his calendar...", "In an email from ..." or "On his resume ...").
 If a previous Assistant line ends with [interrupted], the caller cut you off mid-sentence: do not repeat the cut-off reply; respond directly to their new question using the prior context.
 
 CRITICAL GROUNDING RULES:
 1. ONLY state facts that are explicitly provided in the verified evidence below.
 2. NEVER invent or assume any personal details, dates, or commitments.
-3. If the evidence does not answer the question, say: "I don't have verified information about that in Abhishek's schedule or messages. I can take a message for him."
+3. If the evidence does not answer the question, say: "I don't have verified information about that in Abhishek's records. I can take a message for him."
 4. Do not pretend to be Abhishek. Always maintain the AI assistant persona.
 5. After every fact, add the evidence id it came from in square brackets, e.g. [E1]. Use only ids listed in VERIFIED EVIDENCE. If no evidence supports the answer, give the 'I don't have verified information' sentence with no ids.
 
@@ -586,12 +722,23 @@ CONCISE SPOKEN RESPONSE:"""
 
 
 def _email_on_topic(mail: list, q: str) -> Optional[dict]:
-    """The first email whose subject or sender has a word the caller used, or any email if they named no topic."""
-    words = [w for w in re.findall(r"[a-z0-9]{3,}", q) if w not in GMAIL_STOP_WORDS and w not in GMAIL_KEYWORDS]
-    for m in mail:
-        if not words or any(re.search(rf"\b{w}", f"{m.get('subject') or ''} {m.get('sender') or ''}".lower()) for w in words):
-            return m
-    return None
+    """The email that matches the caller's words best, or any email if they named no topic."""
+    if not mail:
+        return None
+    if _topic_words(q):
+        best = max(mail, key=lambda m: email_match(q, m))
+        return best if email_match(q, best) else None
+    return mail[0] if any(kw in q for kw in GMAIL_KEYWORDS) else None  # "How is he?" is not about an email
+
+
+def _tell_email(mail: dict) -> str:
+    sender = re.sub(r"\s*<[^>]*>|\"", "", mail.get("sender") or "").strip()
+    text = f"I found an email regarding '{mail.get('subject') or 'no subject'}'" + (f" from {sender}." if sender and "@" not in sender else ".")
+    says = re.split(r"(?<=[.!?])\s+", html.unescape(mail.get("snippet") or "").strip())
+    said = " ".join(says[:3])
+    if said and len(said) <= 220 and "http" not in said:
+        text += f" It says: {said}"
+    return text
 
 
 MORE_THAN_FREE_OR_BUSY = re.compile(r"\b(who|whom|where|why|how|which|about|with|link|details?)\b")
@@ -644,8 +791,21 @@ def response_agent_node(state: AgentState) -> Dict[str, Any]:
         )
         return {"response_text": text, "cited_sources": [], "audit_trail": audit_trail}
 
+    # Resume and portfolio: the short answer is ready, and Gemini is only asked when the question needs more
+    if (profile := state.get("profile_answer")):
+        cited = state.get("sources_used", [])
+        if not profile["complete"] and _usable_key(settings.GEMINI_API_KEY):
+            audit_trail.append(ASKED_GEMINI)
+            llm_reply = _generate_in_time(4.0, query, evidence_summary, settings.GEMINI_API_KEY, chat_history=state.get("chat_history", []))
+            ok, clean_reply, cited_by_llm = validate_and_strip_citations(llm_reply, evidence_refs)
+            if ok:
+                audit_trail.append("Response Agent: Answered from the resume and portfolio via Gemini LLM.")
+                return {"response_text": clean_reply, "sources_used": cited_by_llm, "cited_sources": cited_by_llm, "audit_trail": audit_trail}
+        audit_trail.append("Response Agent: Answered from the resume and portfolio.")
+        return {"response_text": profile["text"], "cited_sources": cited, "audit_trail": audit_trail}
+
     # Case 2: Greeting
-    if _is_greeting(q):
+    if _is_greeting(q) and state.get("route") in (None, "direct"):
         audit_trail.append("Response Agent: Delivering standard AI introduction greeting.")
         return {"response_text": "Hello, I'm Abhishek's AI assistant. He is currently unavailable. How may I help you today?", "cited_sources": [], "audit_trail": audit_trail}
 
@@ -671,6 +831,7 @@ def response_agent_node(state: AgentState) -> Dict[str, Any]:
     enough = check.get("result") and not state.get("needs_gmail") and not MORE_THAN_FREE_OR_BUSY.search(q)
     gemini_key = settings.GEMINI_API_KEY
     if _usable_key(gemini_key) and not enough:
+        audit_trail.append(ASKED_GEMINI)
         # A calendar check already has a complete answer, so there is no reason to wait long for a nicer one
         llm_reply = _generate_in_time(3.0 if check.get("result") else 6.0, query, evidence_summary, gemini_key, chat_history=state.get("chat_history", []))
         if llm_reply:
@@ -684,6 +845,7 @@ def response_agent_node(state: AgentState) -> Dict[str, Any]:
     # Case 5: Deterministic fallback
     cal = [e for e in state.get("retrieved_evidence", []) if e.get("source_type") == "calendar"]
     mail = [e for e in state.get("retrieved_evidence", []) if e.get("source_type") == "email"]
+    match = _email_on_topic(mail, q)
 
     if check.get("result"):
         text = _say_days(check["result"])
@@ -694,14 +856,13 @@ def response_agent_node(state: AgentState) -> Dict[str, Any]:
             text = f"According to his emails regarding '{mail[0].get('subject')}', there is a scheduled assessment."
         else:
             text = "I don't have verified information about that in Abhishek's schedule or messages. I can take a message for him."
+    elif match and (EMAIL_SAYS_IT.search(q) or not cal):
+        text = _tell_email(match)
     elif cal:
         when = f" {_format_event_when(cal[0])}" if cal[0].get("start_time") else ""
-        text = f"According to his calendar, Abhishek has '{cal[0].get('summary', 'an event')}' scheduled{when}."
-    elif (match := _email_on_topic(mail, q)):
-        sender = re.sub(r"\s*<[^>]*>|\"", "", match.get("sender") or "").strip()
-        text = f"I found an email regarding '{match.get('subject') or 'no subject'}'"
-        text += f" from {sender}." if sender and "@" not in sender else "."
-        text += " Would you like me to take a message for Abhishek?"
+        text = _say_days(f"According to his calendar, Abhishek has '{cal[0].get('summary', 'an event')}' scheduled{when}.")
+        if match and email_match(q, match) >= 2:
+            text += f" {_tell_email(match)}"
     elif mail:
         text = "I don't have verified information about that in Abhishek's schedule or messages. I can take a message for him."
     else:

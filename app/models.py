@@ -117,6 +117,19 @@ class SyncState(Base, TimestampMixin):
     user: Mapped["User"] = relationship(back_populates="sync_states")
 
 
+class ProfileFact(Base, TimestampMixin):
+    """The owner's resume and portfolio, loaded from profile/profile.json. Lists are stored one item per line."""
+    __tablename__ = "profile_facts"
+
+    id: Mapped[int] = mapped_column(primary_key=True, autoincrement=True)
+    section: Mapped[str] = mapped_column(String(32), index=True, nullable=False)
+    title: Mapped[str] = mapped_column(String(255), nullable=False)
+    names: Mapped[str] = mapped_column(Text, default="", nullable=False)  # other ways callers say the title
+    tech: Mapped[str] = mapped_column(Text, default="", nullable=False)
+    spoken: Mapped[str] = mapped_column(Text, nullable=False)  # the short answer on a call
+    details: Mapped[str] = mapped_column(Text, default="", nullable=False)
+
+
 class CallLog(Base, TimestampMixin):
     __tablename__ = "call_logs"
     __table_args__ = (Index("idx_user_call_start", "user_id", "call_start_time"),)

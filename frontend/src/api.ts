@@ -164,8 +164,8 @@ export const api = {
   getMetrics: async () => (await req<{ data: MetricsSummary }>(`${BASE}/metrics/dashboard`)).data,
   getTopology: () => req<AgentTopology>(`${BASE}/agent/topology`),
   getSyncStatus: async () => (await req<{ data: SyncStatus }>(`${BASE}/sync/status`)).data,
-  triggerSync: (service = 'all', forceFull = false) =>
-    req<{ message: string }>(`${BASE}/sync/${service}?force_full=${forceFull}`, { method: 'POST' }),
+  triggerSync: (forceFull = false) =>
+    req<{ message: string }>(`${BASE}/sync/all?force_full=${forceFull}`, { method: 'POST' }),
 
   simulateVoiceTurn: async (callerText: string, callId?: string) =>
     (await postJson<{ data: SimulateTurnResult }>('/voice/simulate_turn', { caller_text: callerText, call_id: callId })).data,

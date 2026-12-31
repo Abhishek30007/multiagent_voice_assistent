@@ -1,0 +1,18 @@
+{
+  "facts": [
+    {
+      "section": "about",
+      "title": "Your Name",
+      "spoken": "One or two sentences the assistant says when a caller asks who you are.",
+      "details": ["More facts, used for follow-up questions."]
+    },
+    {
+      "section": "project",
+      "title": "Weather Buddy",
+      "names": ["weather body"],
+      "tech": ["Python", "FastAPI"],
+      "spoken": "Weather Buddy sends a short weather report every morning.",
+      "details": ["It reads a public weather service.", "It sends the report at 7 in the morning."]
+    }
+  ]
+}

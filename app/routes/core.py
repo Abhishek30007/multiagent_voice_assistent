@@ -21,7 +21,7 @@ from app.schemas import (
     SyncTriggerResponse,
 )
 from app.services.google_oauth import GoogleOAuthManager
-from app.services.sync import CalendarIngestionService, EmailIngestionService, SyncManager
+from app.services.sync import SyncManager
 from app.telemetry import metrics_collector
 from app.workers import task_sync_user_data
 
@@ -148,24 +148,15 @@ async def disconnect_google_account(db: AsyncSession = Depends(get_db)):
 
 
 # Sync
-async def _run_background_sync(user_id: int, service: str, force_full: bool) -> None:
+async def _run_background_sync_all(user_id: int, force_full: bool) -> None:
     async with AsyncSessionLocal() as session:
         user = (await session.execute(select(User).where(User.id == user_id))).scalars().first()
         if not user:
             return
         try:
-            if service == "all":
-                await SyncManager.sync_all_for_user(session, user, force_full=force_full)
-            elif service == "gmail":
-                await EmailIngestionService.sync_emails(session, user, force_full_sync=force_full)
-            elif service == "calendar":
-                await CalendarIngestionService.sync_calendar(session, user, force_full_sync=force_full)
+            await SyncManager.sync_all_for_user(session, user, force_full=force_full)
         except Exception as e:
-            logger.error(f"Background {service} sync failed: {e}")
-
-
-async def _run_background_sync_all(user_id: int, force_full: bool) -> None:
-    await _run_background_sync(user_id, "all", force_full)
+            logger.error(f"Background sync failed: {e}")
 
 
 @sync_router.post("/all", response_model=APIResponse[SyncTriggerResponse])
@@ -173,20 +164,6 @@ async def trigger_sync_all(background_tasks: BackgroundTasks, force_full: bool =
     user = await get_or_create_owner_user(db)
     background_tasks.add_task(_run_background_sync_all, user.id, force_full)
     return APIResponse(success=True, message="Background synchronization started for Gmail and Calendar", data=SyncTriggerResponse(task_id=f"sync_all_{user.id}", status="queued", message="Data ingestion pipeline initiated"))
-
-
-@sync_router.post("/gmail", response_model=APIResponse[SyncTriggerResponse])
-async def trigger_sync_gmail(background_tasks: BackgroundTasks, force_full: bool = Query(False), db: AsyncSession = Depends(get_db)):
-    user = await get_or_create_owner_user(db)
-    background_tasks.add_task(_run_background_sync, user.id, "gmail", force_full)
-    return APIResponse(success=True, message="Background synchronization started for Gmail", data=SyncTriggerResponse(task_id=f"sync_gmail_{user.id}", status="queued", message="Gmail ingestion initiated"))
-
-
-@sync_router.post("/calendar", response_model=APIResponse[SyncTriggerResponse])
-async def trigger_sync_calendar(background_tasks: BackgroundTasks, force_full: bool = Query(False), db: AsyncSession = Depends(get_db)):
-    user = await get_or_create_owner_user(db)
-    background_tasks.add_task(_run_background_sync, user.id, "calendar", force_full)
-    return APIResponse(success=True, message="Background synchronization started for Google Calendar", data=SyncTriggerResponse(task_id=f"sync_calendar_{user.id}", status="queued", message="Calendar ingestion initiated"))
 
 
 @sync_router.post("/incoming_call", response_model=APIResponse[SyncTriggerResponse])

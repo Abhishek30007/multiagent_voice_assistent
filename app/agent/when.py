@@ -36,8 +36,10 @@ WEEKDAY = re.compile(
     rf"\b(?:(?P<rel>on|this|next|last|coming)\s+(?P<short>{_alternatives(WEEKDAYS)})"
     rf"|(?P<full>{_alternatives(n.lower() for n in calendar.day_name)}))\b"
 )
-IN_DAYS = re.compile(r"\bin\s+(\d{1,2})\s+days?\b")
-RELATIVE = re.compile(r"\b(day after tomorrow|day before yesterday|day after yesterday|tomorrow|yesterday|today|tonight|(?:this|next) week|last night)\b")
+WEEKDAY_THE = re.compile(rf"\b(?:{_alternatives(n.lower() for n in calendar.day_name)}),?\s+(?:the\s+)?(?P<day>\d{{1,2}})(?:st|nd|rd|th)\b")
+IN_DAYS = re.compile(r"\bin\s+(\d{1,2}|one|two|three|four|five|six|seven)\s+days?\b")
+RIGHT_NOW = re.compile(r"\b(?:right now|just now|now|at the moment|currently)\b")
+RELATIVE = re.compile(r"\b(day after tomorrow|day before yesterday|day after yesterday|tomorrow|yesterday|today|tonight|(?:this |next |last |the )?weekend|(?:this|next) week|last night)\b")
 RELATIVE_OFFSET = {"day after tomorrow": 2, "tomorrow": 1, "today": 0, "tonight": 0, "yesterday": -1, "last night": -1, "day before yesterday": -2,
                    "day after yesterday": -2}  # callers say this when they mean two days ago
 
@@ -87,6 +89,13 @@ SPOKEN_TIMES = (
 )
 
 
+HOLIDAYS = (
+    (re.compile(r"\bnew year'?s'? eve\b"), "31 december"),
+    (re.compile(r"\bnew year'?s'? day\b"), "1 january"),
+    (re.compile(r"\bchristmas(?: day)?\b(?! eve| part| trip)"), "25 december"),
+)
+
+
 def _digits(m: re.Match) -> str:
     minutes = f":{SPOKEN_MINUTES[m[3]]}" if m[3] else ""
     return f"{m['before']}{HOURS[m[2]]}{minutes}"
@@ -98,6 +107,8 @@ def _normalize(query: str) -> str:
     q = re.sub(r"\b(?:uh|um|hmm|er)\b[\s,.]*", "", q)
     for pattern in SPOKEN_TIMES:
         q = pattern.sub(_digits, q)
+    for holiday, date in HOLIDAYS:
+        q = holiday.sub(date, q)
     return re.sub(r"\b(?:12\s+)?noon\b", "12 pm", q)
 
 
@@ -136,12 +147,20 @@ def _find_days(q: str, today: datetime.date, past: bool = False) -> Tuple[Option
     for pattern in (ISO_DATE, NUMERIC_DATE, DAY_MONTH, MONTH_DAY):
         if m := pattern.search(q):
             month = MONTHS.get(m["month"]) or int(m["month"])
-            date = _make_date(int(m["day"]), month, int(m["year"]) if m["year"] else None, today)
+            date = _make_date(int(m["day"]), month, int(m["year"]) if m["year"] else today.year + 1 if "next year" in q else None, today)
             return (date, date), q[:m.start()] + " " + q[m.end():]
+
+    if m := WEEKDAY_THE.search(q):  # "Monday the 4th" is not simply the coming Monday
+        date = _next_day_of_month(int(m["day"]), today)
+        return (date, date), q[:m.start()] + " " + q[m.end():]
 
     if m := RELATIVE.search(q):
         word = m[1]
-        if word.endswith("week"):
+        if word.endswith("weekend"):
+            weeks = {"next": 7, "last": -7}.get(word.split()[0], 0)  # on a Monday, "next weekend" is not the coming one
+            saturday = today + (5 - today.weekday() + weeks) * DAY
+            days = (saturday, saturday + DAY)
+        elif word.endswith("week"):
             monday = today - today.weekday() * DAY
             days = (today, monday + 6 * DAY) if word.startswith("this") else (monday + 7 * DAY, monday + 13 * DAY)
         else:
@@ -155,7 +174,7 @@ def _find_days(q: str, today: datetime.date, past: bool = False) -> Tuple[Option
         return days, rest
 
     if m := IN_DAYS.search(q):
-        date = today + int(m[1]) * DAY
+        date = today + (HOURS.get(m[1]) or int(m[1])) * DAY
     elif m := ORDINAL_DAY.search(q):
         date = _next_day_of_month(int(m["day"]), today)
     elif m := WEEKDAY.search(q):
@@ -214,6 +233,8 @@ def find_asked_time(query: str, now: datetime.datetime, earlier_queries: Optiona
     days, rest = _find_days(q, today, past)
     start_min, end_min = _find_time(rest)
     if days is None and start_min is None:
+        if RIGHT_NOW.search(q) and re.search(r"\b(?:free|busy|available|talk|speak|call|doing)\b", q):
+            return AskedTime(now, now + datetime.timedelta(minutes=1), "moment")
         return None
 
     def at(date: datetime.date, minutes: int = 0) -> datetime.datetime:
