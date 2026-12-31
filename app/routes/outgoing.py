@@ -17,10 +17,7 @@ LAPTOP_HOSTS = {"localhost", "127.0.0.1"}
 
 
 def on_this_laptop(request: Request, x_laptop: Optional[str] = Header(None)) -> None:
-    """Only the dashboard opened on this laptop may use the phone.
-
-    The public demo link arrives with its own host name, and another website can't send the extra header.
-    """
+    """Only the dashboard opened on this laptop may use the phone."""
     if request.url.hostname not in LAPTOP_HOSTS or not x_laptop:
         raise HTTPException(status_code=403, detail="Calls can only be placed from the dashboard on the laptop")
 

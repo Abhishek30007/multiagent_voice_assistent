@@ -57,13 +57,6 @@ class EmailMessageOut(BaseModel):
     model_config = {"from_attributes": True}
 
 
-class EmailStatsOut(BaseModel):
-    total_emails: int
-    categories: Dict[str, int]
-    earliest_email: Optional[datetime] = None
-    latest_email: Optional[datetime] = None
-
-
 # Calendar
 class CalendarEventOut(BaseModel):
     id: int
@@ -81,13 +74,6 @@ class CalendarEventOut(BaseModel):
     html_link: Optional[str] = None
     created_at: datetime
     model_config = {"from_attributes": True}
-
-
-class AvailabilityResponse(BaseModel):
-    target_start: datetime
-    target_end: datetime
-    is_available: bool
-    conflicts: List[CalendarEventOut] = []
 
 
 # Sync
