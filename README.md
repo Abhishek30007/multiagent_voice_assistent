@@ -92,8 +92,7 @@ multiagent_voice_call/
 ├── profile/                  resume and portfolio facts for callers (profile.json is not in git)
 ├── frontend/                 React dashboard
 ├── alembic/                  database migrations
-├── scripts/                  sound check for calls, demo link, Google Cloud deploy
-├── docs/
+├── scripts/                  sound check for calls
 └── tests/
 ```
 
@@ -131,27 +130,6 @@ The work starts 0.16 seconds into a pause, before it is certain that the caller 
 
 Questions that need Gemini, such as most email questions, take longer.
 
-### How Accurate the Answers Are
-
-`evaluation/` holds questions a caller could ask, each with its right answer written down before the question was ever run. They are about made-up emails, events and resume facts. An answer is right if it holds the expected fact. It is wrong if it holds a private detail, such as a code or a bank balance.
-
-| Questions | Right the first time | Right after fixes |
-|---|---|---|
-| practice (100) | 86 | 100 |
-| final (100) | 94 | 100 |
-| final-2 (100) | 89 | 99 |
-| final-3 (100) | 89 | 94 |
-
-Only "the first time" says how it does on new questions: 272 of the 300 final ones, or **91%**. The last column is higher because the mistakes had been seen by then. These scores are for typed questions and the built-in answers, without Gemini, speech recognition or a real phone line, and the questions were written by the developer's AI assistant.
-
-`gemini.jsonl` holds 100 more questions that have not been run yet, to get a first score with Gemini:
-
-```bash
-docker compose exec backend python -m evaluation.run gemini
-```
-
-It prints how many answers Gemini worded. Add `--no-gemini` to test without it.
-
 ### Answers from Your Resume and Portfolio
 
 Callers can ask about projects, skills, experience, education and achievements. The facts are in `profile/profile.json`, which stays out of git; `profile/profile.example.json` shows the format. After changing it, run `docker compose restart backend`, which puts the new facts into the database.
@@ -164,7 +142,7 @@ Callers can ask about projects, skills, experience, education and achievements. 
 
 With `phone_assistant` running, open `http://localhost:3000`, type a full phone number under **Call someone** and confirm. The laptop dials it through Phone Link, from your own number, and the assistant starts talking when they pick up. The conversation shows on the dashboard, with a **Hang up** button.
 
-Windows must open phone links with Phone Link: **Settings > Apps > Default apps**, search for `TEL`, choose Phone Link. If the assistant stays silent after they answer, press **A** in its window. This works only from the dashboard on this PC, never through the public link.
+Windows must open phone links with Phone Link: **Settings > Apps > Default apps**, search for `TEL`, choose Phone Link. If the assistant stays silent after they answer, press **A** in its window.
 
 ### Backend and Dashboard with Docker Compose
 
@@ -209,22 +187,6 @@ The ports are open to this PC only. The Docker database starts empty: connect Go
    ```
    Open [http://localhost:3000](http://localhost:3000) to view the dashboard.
 
-### Public demo link (Cloudflare Tunnel)
-
-With Docker Desktop running, in PowerShell:
-
-```powershell
-powershell -ExecutionPolicy Bypass -File scripts\share_demo.ps1
-```
-
-This starts the stack and prints an `https://….trycloudflare.com` link, a user name and a password. Both the link and the password change every time. It checks that the link refuses visitors without the password before showing it. Cloudflare can currently take up to about 20 minutes to publish a new link ([cloudflared #1835](https://github.com/cloudflare/cloudflared/issues/1835)), so start it well before a demo. Close the link with:
-
-```powershell
-powershell -ExecutionPolicy Bypass -File scripts\share_demo.ps1 -Stop
-```
-
-Anyone with the password sees everything the dashboard shows, including synced email and calendar data. Google sign-in works only from `http://localhost:3000` on this PC, not through the public link.
-
 ---
 
 ## 5. Running the Tests
@@ -235,10 +197,3 @@ python -m pytest
 ```
 
 The tests use in-memory SQLite databases and make no calls to Google or Gemini.
-
----
-
-## 6. More
-
-- [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md), [docs/HLD.md](docs/HLD.md) and [docs/PRD.md](docs/PRD.md): design
-- [docs/GCP_DEPLOYMENT.md](docs/GCP_DEPLOYMENT.md): running the backend on Google Cloud
