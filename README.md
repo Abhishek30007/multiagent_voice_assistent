@@ -120,6 +120,8 @@ python -m phone_assistant --fix-microphone  puts your own microphone back, if it
 
 While the phone rings, press **A** to hand the call over or **M** to take it yourself. Rejecting a call on the phone ends it, so use **A** instead. The first run downloads about 530 MB of speech models. `python scripts/check_call_audio.py` checks the call sound.
 
+The assistant asks Windows itself whether the phone is ringing, so it notices calls with notifications off or Do not disturb on. Phone Link must still be linked to the phone over Bluetooth. If Windows can't answer the call, the assistant presses Accept on Phone Link's pop-up instead, and that needs Phone Link's notifications on.
+
 Callers never hear about emails that contain codes, passwords or banking details.
 
 ### How Fast It Answers

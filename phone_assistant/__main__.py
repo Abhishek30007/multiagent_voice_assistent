@@ -134,7 +134,7 @@ async def phone_picks_up(args, phone) -> bool:
     # Phone Link may show nothing at all, so the phone's delay is the fallback for knowing when it answered.
     answered_by = time.monotonic() + args.phone_delay + 2
     while not await phone.picked_up():
-        if not await phone.connected():
+        if await phone.ringing() is None and not await phone.connected():
             print("   The ringing stopped before your phone answered.")
             return False
         if time.monotonic() >= answered_by:
@@ -151,7 +151,7 @@ async def handle_call(args, phone, ears, voice, caller: str) -> None:
     print("   Answered.")
     await asyncio.sleep(0.7)  # the sound needs a moment to move to the laptop
     try:
-        reason = await talk(args, ears, voice, args.hear, CABLE_SPEAKER, caller, phone.connected)
+        reason = await talk(args, ears, voice, args.hear, CABLE_SPEAKER, phone.caller or caller, phone.connected)
         print(f"   Call ended: {reason}.")
     finally:
         if not await phone.hang_up() and await phone.connected():
@@ -222,6 +222,7 @@ async def main() -> None:
                 print(f"   Something went wrong with this call: {type(e).__name__}: {e}")
             finally:
                 dashboard.busy = False
+                phone.caller = None
     finally:
         watching.cancel()
         await phone.do(microphone.__exit__, None, None, None)
