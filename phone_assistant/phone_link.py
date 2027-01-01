@@ -1,4 +1,4 @@
-"""Reads and presses the call buttons of Windows Phone Link."""
+"""Notices, answers and ends calls: through Windows itself, and through the buttons of Windows Phone Link."""
 import asyncio
 import os
 import re
@@ -11,6 +11,7 @@ import uiautomation as ui
 from comtypes import COMError
 
 from phone_assistant.windows_audio import OUTPUT, carries_phone_call, devices, sessions
+from phone_assistant.windows_calls import WindowsCalls
 
 # The library prints a red line, and writes a log file, for every window part it doesn't know. They are harmless.
 ui.Logger.Write = staticmethod(lambda *args, **kwargs: None)
@@ -26,6 +27,7 @@ MAX_DEPTH = 14
 DIAL_PAD_DEPTH = 30
 LOOKS = 3
 TROUBLE_AFTER = 10  # failed looks in a row
+ACCEPTED_WITHIN = 3.0  # seconds before trying the pop-up's button as well
 INVISIBLE = re.compile(r"[\u200e\u200f\u2066-\u2069\u202a-\u202e]")
 
 
@@ -157,8 +159,10 @@ def find_call_button(number: str):
 class PhoneControl:
     """Windows ties its accessibility and sound objects to one thread, so all phone work happens on this one."""
 
-    def __init__(self):
+    def __init__(self, calls=None):
         self._failures = 0
+        self._calls = calls or WindowsCalls()
+        self.caller = None  # the best name known for this call; cleared when the call is over
         self._thread = ThreadPoolExecutor(1, thread_name_prefix="phone", initializer=self._prepare)
 
     def _prepare(self):
@@ -183,15 +187,26 @@ class PhoneControl:
             return otherwise
         return await self.do(tries)
 
+    def _call(self, *statuses):
+        return next((c for c in self._calls.all() if c.status in statuses), None)
+
     async def ringing(self) -> str | None:
-        """The caller's name or number while the phone rings, else None."""
+        """The caller's name or number while the phone rings, else None. Phone Link's pop-up is not needed for this."""
         def look():
+            call = self._call("Incoming")
+            if call is None and self._call("Talking", "Held"):
+                return None  # the pop-up can stay on the screen for a moment
             window = next((w for w in phone_windows() if w.accept_button), None)
-            return caller_name(window) if window else None
+            if call is None and window is None:
+                return None
+            # Windows often knows only the number. The pop-up, when there is one, also has the contact's name.
+            name = (call and call.name) or (window and caller_name(window))
+            self.caller = name or self.caller or call.number or "Unknown"
+            return self.caller
         return await self.look(look)
 
     async def picked_up(self) -> bool:
-        return await self.look(lambda: in_call(phone_windows()), False)
+        return await self.look(lambda: self._call("Talking") is not None or in_call(phone_windows()), False)
 
     async def sound_is_open(self) -> bool:
         return await self.look(phone_sound_is_open, False)
@@ -199,7 +214,7 @@ class PhoneControl:
     async def connected(self) -> bool:
         """The sound can stop for a moment when the phone changes from ringing to talking, so look twice."""
         for wait in (1.0, 0):
-            if await self.look(lambda: phone_sound_is_open() or in_call(phone_windows()), False):
+            if await self.look(lambda: self._call("Talking", "Held") is not None or phone_sound_is_open() or in_call(phone_windows()), False):
                 return True
             await asyncio.sleep(wait)
         return False
@@ -225,16 +240,25 @@ class PhoneControl:
 
     async def answer(self) -> None:
         def go():
+            call = self._call("Incoming")
+            if call and self._calls.accept(call):
+                deadline = time.monotonic() + ACCEPTED_WITHIN
+                while time.monotonic() < deadline:
+                    if not self._call("Incoming"):
+                        return
+                    time.sleep(0.2)
             window = next((w for w in phone_windows() if w.accept_button), None)
             if window:
                 press(window.accept_button)
         await self.look(go)
 
     async def hang_up(self) -> bool:
-        """False when Phone Link shows no End button, so only the caller or the phone can end the call."""
+        """False when neither Phone Link nor Windows can end the call, so only the caller or the phone can."""
         def go():
             window = next((w for w in phone_windows() if w.end_button), None)
             if window:
                 press(window.end_button)
-            return window is not None
+                return True
+            call = self._call("Talking", "Held")
+            return call is not None and self._calls.end(call)
         return await self.look(go, False)
